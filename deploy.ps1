@@ -3,8 +3,8 @@
 # ==========================================================
 
 $TargetHost = "10.34.0.17"
-$TargetUser = "root"
-$RemoteDir = "/opt/appgrade"
+$TargetUser = "adm-local"
+$RemoteDir = "/var/opt/appgrade"
 $Tarball = "appgrade_deploy.tar.gz"
 
 Write-Host "==================================================" -ForegroundColor Cyan
@@ -19,9 +19,9 @@ if (Test-Path "frontend/package.json") {
     Pop-Location
 }
 
-# 1. Gerar pacote atualizado
+# 1. Gerar pacote atualizado (sem sobrescrever app.db nem .env da producao)
 Write-Host "📦 Gerando pacote atualizado ($Tarball)..." -ForegroundColor Yellow
-tar -czf $Tarball --exclude=".git" --exclude=".venv" --exclude=".agents" --exclude="node_modules" --exclude="__pycache__" --exclude="frontend/node_modules" src alembic alembic.ini requirements.txt pyproject.toml .env.example scripts data dados_rh.tsv app.db deploy_vm.sh gestorgrade.service gestorgrade.nginx.conf
+tar -czf $Tarball --exclude=".git" --exclude=".venv" --exclude=".agents" --exclude="node_modules" --exclude="__pycache__" --exclude="frontend/node_modules" --exclude="app.db" --exclude="*.db" src frontend config.py audit_framework.py AGENTS.md alembic alembic.ini requirements.txt pyproject.toml .env.example scripts deploy_vm.sh gestorgrade.service gestorgrade.nginx.conf
 
 # 2. Criar diretório remoto e transferir arquivo
 Write-Host "📤 Enviando $Tarball para ${TargetUser}@${TargetHost}:${RemoteDir}..." -ForegroundColor Yellow

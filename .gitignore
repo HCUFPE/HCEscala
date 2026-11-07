@@ -110,3 +110,4 @@ GEMINI.md
 # Backups e pacotes de deploy
 backups/
 *.tar.gz
+NefroSystem/

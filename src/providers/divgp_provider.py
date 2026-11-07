@@ -391,20 +391,29 @@ class DivgpProvider:
                 elif is_diarista:
                     horas_diarista = round(carga_semanal / 5.0, 1)
 
-                total_horas = sum(
+                horas_ferias_padrao = round(carga_semanal / 5.0, 1) if carga_semanal == 24 else (
+                    horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1)
+                )
+                tem_ferias_na_grade = any((s or "").strip().upper() in ("FE", "FERIAS", "FÉRIAS") for s in siglas_grade)
+
+                total_horas = round(sum(
                     GradeProvider.calcular_horas_turno(
                         d.legenda_sigla,
                         d.escala,
-                        horas_diarista=horas_diarista,
+                        horas_diarista=(
+                            horas_ferias_padrao
+                            if (d.legenda_sigla and d.legenda_sigla.strip().upper() in ("FR", "FD", "FD0", "FER", "FERIADO") and carga_semanal == 24 and tem_ferias_na_grade)
+                            else horas_diarista
+                        ),
                         horas_ferias_dia=(
-                            (horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1))
+                            horas_ferias_padrao
                             if (1 <= d.dia <= last_day and date(ano, mes, d.dia).weekday() < 5)
                             else 0.0
                         ),
                         is_dia_util_semana=(1 <= d.dia <= last_day and date(ano, mes, d.dia).weekday() < 5)
                     )
                     for d in grade.dias
-                )
+                ), 1)
             ch_teto = GradeProvider.calcular_teto_mensal(carga_semanal, last_day, dias_uteis, is_diarista)
 
             saldo_horas = round(ch_teto - total_horas, 1)

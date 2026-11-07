@@ -27,6 +27,7 @@ class GradeProvider:
         "T18": 6.0, "T19": 6.0, "T28": 6.0, "TN2": 6.0, "TN3": 6.0, "TN4": 6.0,
         "AFIN6": 6.0, "FD6": 6.0, "FE6": 6.0, "6H": 6.0,
         "AFIN7": 7.0, "7H": 7.0, "FE7": 7.0,
+        
         "MT": 8.0, "MT1": 8.0, "MT2": 8.0, "MT3": 8.0, "MT4": 8.0, "MT5": 8.0,
         "MT6": 8.0, "MT7": 8.0, "MT8": 8.0, "MT11": 8.0, "MT12": 8.0, "MT13": 8.0,
         "MT16": 8.0, "MT22": 8.0, "MT23": 8.0, "MT24": 8.0, "MT25": 8.0,
@@ -101,6 +102,8 @@ class GradeProvider:
         if tem_feriado_ou_ferias and qtd_plantonista == 0:
             if carga_horaria_semanal >= 40:
                 return 8.0
+            if carga_horaria_semanal == 24:
+                return 4.8
             if carga_horaria_semanal <= 20:
                 return 4.0
             return 6.0
@@ -466,6 +469,42 @@ class GradeProvider:
             posto_nome = lotacao_atual.posto.nome if lotacao_atual and lotacao_atual.posto else "Geral"
             resolved_posto_id = lotacao_atual.posto_id if lotacao_atual else (grade_atual.posto_id if grade_atual else None)
 
+            # Se o colaborador possui férias cadastradas no mês e ainda não tem registro de Grade na unidade atual,
+            # materializa automaticamente a Grade em status 'Rascunho' com os dias de férias ('FE') para permitir o fluxo de aprovação/DIVGP
+            if ferias_no_mes and grade_atual is None and not apenas_publicadas:
+                target_u_id = lotacao_atual.uorg_id if lotacao_atual else (unidade_id if unidade_id else None)
+                if target_u_id:
+                    existing_ferias_grade = next((g for g in func_grades if g.uorg_id == target_u_id), None)
+                    if not existing_ferias_grade:
+                        nova_grade_ferias = Grade(
+                            funcionario_id=func_obj.id,
+                            uorg_id=target_u_id,
+                            posto_id=resolved_posto_id,
+                            mes=mes,
+                            ano=ano,
+                            status="Rascunho",
+                            observacao="Férias registradas no período",
+                            login="sistema"
+                        )
+                        for d_num in range(1, last_day + 1):
+                            d_dt = date(ano, mes, d_num)
+                            if any(f.data_inicio <= d_dt <= f.data_fim for f in ferias_no_mes):
+                                nova_grade_ferias.dias.append(
+                                    GradeDia(dia=d_num, legenda_sigla="FE", descricao="Férias")
+                                )
+                            elif d_num in feriados_map and d_dt.weekday() < 5:
+                                nova_grade_ferias.dias.append(
+                                    GradeDia(dia=d_num, legenda_sigla="FR", descricao=f"Feriado: {feriados_map[d_num]}")
+                                )
+                        session.add(nova_grade_ferias)
+                        await session.commit()
+                        grade_atual = await GradeProvider.get_by_id(session, nova_grade_ferias.id)
+                        func_grades.append(grade_atual)
+                        status_atual = grade_atual.status
+                    else:
+                        grade_atual = existing_ferias_grade
+                        status_atual = grade_atual.status
+
             # Dias da grade atual
             dias_map_atual = {d.dia: d for d in grade_atual.dias} if grade_atual else {}
 
@@ -474,6 +513,8 @@ class GradeProvider:
             todas_siglas_func = [d.legenda_sigla for d in (grade_atual.dias if grade_atual else []) if d.legenda_sigla]
             for og in outras_grades:
                 todas_siglas_func.extend([od.legenda_sigla for od in og.dias if od.legenda_sigla])
+            if ferias_no_mes and "FE" not in todas_siglas_func:
+                todas_siglas_func.append("FE")
 
             horas_diarista = GradeProvider.obter_horas_diarista_colaborador(
                 siglas=todas_siglas_func,
@@ -486,6 +527,10 @@ class GradeProvider:
                 is_diarista = False
             elif is_diarista:
                 horas_diarista = round(carga_horaria_semanal / 5.0, 1)
+
+            horas_ferias_padrao = round(carga_horaria_semanal / 5.0, 1) if carga_horaria_semanal == 24 else (
+                horas_diarista if horas_diarista > 0 else round(carga_horaria_semanal / 5.0, 1)
+            )
 
             # Dias das outras unidades/postos (para divisão de carga horária e visualização de alocações externas)
             dias_map_outras = {}
@@ -526,14 +571,14 @@ class GradeProvider:
                 outra_unidade_nome = outra_info["unidade_nome"] if outra_info else None
 
                 dia_item = dias_map_atual.get(dia_num)
-                if dia_item:
-                    sigla = dia_item.legenda_sigla
-                    escala_id = dia_item.escala_id
-                    descricao = dia_item.descricao or (f"Feriado: {feriado_nome}" if is_feriado else None)
-                elif is_ferias:
+                if is_ferias:
                     sigla = "FE"
                     escala_id = None
                     descricao = "Férias"
+                elif dia_item:
+                    sigla = dia_item.legenda_sigla
+                    escala_id = dia_item.escala_id
+                    descricao = dia_item.descricao or (f"Feriado: {feriado_nome}" if is_feriado else None)
                 elif outra_unidade_sigla is not None:
                     sigla = None
                     escala_id = None
@@ -563,16 +608,17 @@ class GradeProvider:
                     descricao = f"Alocado em {outra_unidade_nome} ({outra_unidade_sigla})"
 
                 is_dia_util_semana = (dia_date.weekday() < 5)
-                horas_ferias_dia = (
-                    (horas_diarista if horas_diarista > 0 else round(carga_horaria_semanal / 5.0, 1))
-                    if is_dia_util_semana
-                    else 0.0
+                horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
+                horas_diarista_dia = (
+                    horas_ferias_padrao
+                    if (sigla and sigla.strip().upper() in ("FR", "FD", "FD0", "FER", "FERIADO") and carga_horaria_semanal == 24 and len(ferias_no_mes) > 0)
+                    else horas_diarista
                 )
 
                 horas = GradeProvider.calcular_horas_turno(
                     sigla,
                     dia_item.escala if dia_item else None,
-                    horas_diarista=horas_diarista,
+                    horas_diarista=horas_diarista_dia,
                     horas_ferias_dia=horas_ferias_dia,
                     is_dia_util_semana=is_dia_util_semana
                 )
@@ -625,7 +671,7 @@ class GradeProvider:
                     dias_map_outras[d["dia"]].get("escala") if d["dia"] in dias_map_outras else None,
                     horas_diarista=horas_diarista,
                     horas_ferias_dia=(
-                        (horas_diarista if horas_diarista > 0 else round(carga_horaria_semanal / 5.0, 1))
+                        horas_ferias_padrao
                         if (date(ano, mes, d["dia"]).weekday() < 5)
                         else 0.0
                     ),
@@ -715,6 +761,8 @@ class GradeProvider:
         """
         Encaminha em lote todas as grades de uma UORG para a chefia superior imediata.
         """
+        # Materializa eventuais colaboradores de férias sem grade antes do envio em lote
+        await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
         stmt = (
             update(Grade)
             .where(
@@ -770,6 +818,8 @@ class GradeProvider:
         """
         Publica todas as grades de uma unidade no mês/ano de referência em lote para a DIVGP.
         """
+        # Materializa eventuais colaboradores de férias sem grade antes da publicação em lote
+        await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
         stmt = (
             update(Grade)
             .where(

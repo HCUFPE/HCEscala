@@ -1420,26 +1420,35 @@
                 :key="'card-dia-' + d.dia"
                 class="p-2 rounded-lg border text-center transition-all"
                 :class="[
-                  isWeekendInMes(d.dia, criarForm.mes, criarForm.ano) 
-                    ? 'bg-gray-100/90 border-gray-300' 
-                    : 'bg-white border-gray-200 hover:border-paper-primary',
-                  d.legenda_sigla ? 'border-paper-primary/40 shadow-xs' : ''
+                  (d.is_ferias || isDiaFeriasColaborador(d.dia))
+                    ? 'bg-rose-50/90 border-rose-300 shadow-xs'
+                    : (isWeekendInMes(d.dia, criarForm.mes, criarForm.ano) 
+                        ? 'bg-gray-100/90 border-gray-300' 
+                        : 'bg-white border-gray-200 hover:border-paper-primary'),
+                  d.legenda_sigla && !(d.is_ferias || isDiaFeriasColaborador(d.dia)) ? 'border-paper-primary/40 shadow-xs' : ''
                 ]"
               >
                 <div class="flex justify-between items-center text-[10px] text-gray-500 font-semibold mb-1">
-                  <span class="font-bold text-gray-700">Dia {{ d.dia }}</span>
-                  <span :class="feriadosMesCriarMap[d.dia] ? 'text-rose-600 font-bold' : ''">
+                  <span class="font-bold" :class="(d.is_ferias || isDiaFeriasColaborador(d.dia)) ? 'text-rose-800' : 'text-gray-700'">Dia {{ d.dia }}</span>
+                  <span v-if="d.is_ferias || isDiaFeriasColaborador(d.dia)" class="text-rose-600 font-extrabold">
+                    FÉRIAS
+                  </span>
+                  <span v-else :class="feriadosMesCriarMap[d.dia] ? 'text-rose-600 font-bold' : ''">
                     {{ feriadosMesCriarMap[d.dia] ? 'FER' : getDiaSemanaSiglaMes(d.dia, criarForm.mes, criarForm.ano) }}
                   </span>
                 </div>
                 <select 
                   v-model="d.legenda_sigla" 
-                  :disabled="isGradeBloqueada"
+                  :disabled="isGradeBloqueada || d.is_ferias || isDiaFeriasColaborador(d.dia)"
+                  :title="(d.is_ferias || isDiaFeriasColaborador(d.dia)) ? 'Período de férias cadastrado para o colaborador (bloqueado para alteração)' : ''"
                   :class="[
-                    isGradeBloqueada ? 'bg-gray-50 text-gray-500 cursor-not-allowed' : 'bg-white',
-                    d.legenda_sigla ? 'font-bold text-paper-sidebar border-paper-primary' : 'text-gray-400'
+                    (d.is_ferias || isDiaFeriasColaborador(d.dia))
+                      ? 'bg-rose-100/80 text-rose-800 border-rose-300 font-bold cursor-not-allowed opacity-90'
+                      : (isGradeBloqueada ? 'bg-gray-50 text-gray-500 cursor-not-allowed' : 'bg-white cursor-pointer'),
+                    d.legenda_sigla && !(d.is_ferias || isDiaFeriasColaborador(d.dia)) ? 'font-bold text-paper-sidebar border-paper-primary' : '',
+                    !d.legenda_sigla ? 'text-gray-400' : ''
                   ]"
-                  class="w-full text-center text-xs uppercase rounded py-1 px-0.5 border border-gray-200 focus:border-paper-primary focus:ring-1 focus:ring-paper-primary cursor-pointer transition-colors"
+                  class="w-full text-center text-xs uppercase rounded py-1 px-0.5 border border-gray-200 focus:border-paper-primary focus:ring-1 focus:ring-paper-primary transition-colors"
                 >
                   <option value="">-</option>
                   <!-- Escalas Cadastradas -->
@@ -1862,15 +1871,19 @@
                 type="button"
                 v-for="d in totalDiasMesCriar" 
                 :key="d"
+                :disabled="isDiaFeriasColaborador(d)"
                 @click="toggleDiaSelecao(d)"
-                class="p-2 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center relative select-none"
+                class="p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center relative select-none"
                 :class="[
-                  selectedDiasParaPreenchimento.includes(d)
-                    ? 'bg-paper-primary text-white border-paper-primary shadow-sm scale-[1.02] ring-2 ring-paper-primary/30 font-bold'
-                    : (isWeekendInMes(d, criarForm.mes, criarForm.ano)
-                        ? 'bg-gray-100 border-gray-200 text-gray-700 hover:bg-gray-200/80'
-                        : 'bg-white border-gray-200 text-gray-800 hover:bg-blue-50/50 hover:border-blue-300')
+                  isDiaFeriasColaborador(d)
+                    ? 'bg-rose-50 border-rose-300 text-rose-800 cursor-not-allowed opacity-85'
+                    : (selectedDiasParaPreenchimento.includes(d)
+                        ? 'bg-paper-primary text-white border-paper-primary shadow-sm scale-[1.02] ring-2 ring-paper-primary/30 font-bold cursor-pointer'
+                        : (isWeekendInMes(d, criarForm.mes, criarForm.ano)
+                            ? 'bg-gray-100 border-gray-200 text-gray-700 hover:bg-gray-200/80 cursor-pointer'
+                            : 'bg-white border-gray-200 text-gray-800 hover:bg-blue-50/50 hover:border-blue-300 cursor-pointer'))
                 ]"
+                :title="isDiaFeriasColaborador(d) ? 'Dia de férias cadastrado (bloqueado)' : ''"
               >
                 <!-- Badge de Feriado se houver -->
                 <span 
@@ -3046,9 +3059,9 @@ const openSelecionarDiasModal = () => {
     alert('Por favor, selecione primeiro um Código de Escala no combo antes de selecionar os dias.');
     return;
   }
-  // Inicializa a seleção com os dias que já possuem essa sigla preenchida (ou vazio)
+  // Inicializa a seleção com os dias que já possuem essa sigla preenchida (exceto férias bloqueadas)
   const jaPreenchidos = criarDias.value
-    .filter(d => d.legenda_sigla && d.legenda_sigla.toUpperCase() === quickFillSigla.value.toUpperCase())
+    .filter(d => !(d.is_ferias || isDiaFeriasColaborador(d.dia)) && d.legenda_sigla && d.legenda_sigla.toUpperCase() === quickFillSigla.value.toUpperCase())
     .map(d => d.dia);
   selectedDiasParaPreenchimento.value = jaPreenchidos.length > 0 ? [...jaPreenchidos] : [];
   showSelecionarDiasModal.value = true;
@@ -3059,6 +3072,7 @@ const closeSelecionarDiasModal = () => {
 };
 
 const toggleDiaSelecao = (dia: number) => {
+  if (isDiaFeriasColaborador(dia)) return;
   const idx = selectedDiasParaPreenchimento.value.indexOf(dia);
   if (idx > -1) {
     selectedDiasParaPreenchimento.value.splice(idx, 1);
@@ -3070,7 +3084,9 @@ const toggleDiaSelecao = (dia: number) => {
 const selectAllDiasModal = () => {
   const todos: number[] = [];
   for (let d = 1; d <= totalDiasMesCriar.value; d++) {
-    todos.push(d);
+    if (!isDiaFeriasColaborador(d)) {
+      todos.push(d);
+    }
   }
   selectedDiasParaPreenchimento.value = todos;
 };
@@ -3079,6 +3095,7 @@ const selectWeekdaysModal = () => {
   const uteis: number[] = [];
   const feriados = feriadosMesCriarMap.value;
   for (let d = 1; d <= totalDiasMesCriar.value; d++) {
+    if (isDiaFeriasColaborador(d)) continue;
     const isWk = isWeekendInMes(d, criarForm.mes, criarForm.ano);
     const isFer = !!feriados[d];
     if (!isWk && !(isFer && respeitarFeriadosDiarista.value)) {
@@ -3091,6 +3108,7 @@ const selectWeekdaysModal = () => {
 const selectWeekendsModal = () => {
   const fds: number[] = [];
   for (let d = 1; d <= totalDiasMesCriar.value; d++) {
+    if (isDiaFeriasColaborador(d)) continue;
     if (isWeekendInMes(d, criarForm.mes, criarForm.ano)) {
       fds.push(d);
     }
@@ -3114,6 +3132,12 @@ const aplicarEscalaDiasSelecionados = () => {
 
   const diasSet = new Set(selectedDiasParaPreenchimento.value);
   criarDias.value.forEach(d => {
+    if (d.is_ferias || isDiaFeriasColaborador(d.dia)) {
+      d.legenda_sigla = 'FE';
+      d.descricao = 'Férias';
+      d.is_ferias = true;
+      return;
+    }
     if (diasSet.has(d.dia)) {
       d.legenda_sigla = quickFillSigla.value;
       d.descricao = undefined;
@@ -3137,6 +3161,7 @@ interface CriarDiaItem {
   dia: number;
   legenda_sigla: string;
   descricao?: string;
+  is_ferias?: boolean;
 }
 const criarDias = ref<CriarDiaItem[]>([]);
 
@@ -3294,6 +3319,7 @@ const obterHorasDiaristaModal = (siglas: Array<string | null | undefined>, chSem
 
   if (temFeriadoOuFerias && qtdPlantonista === 0) {
     if (chSemanal >= 40) return 8;
+    if (chSemanal === 24) return 4.8;
     if (chSemanal <= 20) return 4;
     return 6;
   }
@@ -3389,22 +3415,29 @@ const computedHorasCriarModal = computed(() => {
   let horasEscaladas = 0;
   const horasPorDia: Record<number, number> = {};
   const temAlgumDiaPreenchido = siglasModal.some(raw => raw && raw.trim() !== '');
+  const temFeriasModal = siglasModal.some(raw => raw && ['FE', 'FERIAS', 'FÉRIAS'].includes(raw.trim().toUpperCase()));
+  const horasFeriasPadrao = chSemanal === 24
+    ? Math.round((chSemanal / 5) * 10) / 10
+    : (horasDiarista > 0 ? horasDiarista : Math.round((chSemanal / 5) * 10) / 10);
 
   criarDias.value.forEach(d => {
     const diaNum = Number(d.dia);
     const isWk = isWeekendInMes(diaNum, mes, ano);
     const isFer = !!feriados[diaNum];
     const isDiaUtilSemana = !isWk;
-    const horasFeriasDia = isDiaUtilSemana
-      ? (horasDiarista > 0 ? horasDiarista : Math.round((chSemanal / 5) * 10) / 10)
-      : 0;
+    const horasFeriasDia = isDiaUtilSemana ? horasFeriasPadrao : 0;
     const siglaEfetiva = (d.legenda_sigla && d.legenda_sigla.trim() !== '')
       ? d.legenda_sigla
       : (isDiarista && isFer && isDiaUtilSemana && temAlgumDiaPreenchido ? 'FR' : '');
-    const h = calcularHorasSigla(siglaEfetiva, horasDiarista, horasFeriasDia, isDiaUtilSemana);
+    const sUpper = siglaEfetiva.trim().toUpperCase();
+    const horasDiaristaDia = (['FR', 'FD', 'FD0', 'FER', 'FERIADO'].includes(sUpper) && chSemanal === 24 && temFeriasModal)
+      ? horasFeriasPadrao
+      : horasDiarista;
+    const h = calcularHorasSigla(siglaEfetiva, horasDiaristaDia, horasFeriasDia, isDiaUtilSemana);
     horasEscaladas += h;
     horasPorDia[diaNum] = h;
   });
+  horasEscaladas = Math.round(horasEscaladas * 10) / 10;
 
   let diasUteis = 0;
   for (let d = 1; d <= totalDias; d++) {
@@ -3418,14 +3451,14 @@ const computedHorasCriarModal = computed(() => {
 
   let tetoMensal = 0;
   if (isDiarista) {
-    tetoMensal = Math.round(diasUteis * (chSemanal / 5.0));
+    tetoMensal = Math.round(diasUteis * (chSemanal / 5.0) * 10) / 10;
   } else {
-    tetoMensal = Math.round((chSemanal * totalDias) / 7.0);
+    tetoMensal = Math.round(((chSemanal * totalDias) / 7.0) * 10) / 10;
   }
 
   const ultrapassou = horasEscaladas > tetoMensal;
-  const horasExcedentes = Math.max(0, horasEscaladas - tetoMensal);
-  const saldoRestante = Math.max(0, tetoMensal - horasEscaladas);
+  const horasExcedentes = Math.max(0, Math.round((horasEscaladas - tetoMensal) * 10) / 10);
+  const saldoRestante = Math.max(0, Math.round((tetoMensal - horasEscaladas) * 10) / 10);
   const porcentagemAlocada = tetoMensal > 0 ? Math.min(100, Math.round((horasEscaladas / tetoMensal) * 100)) : 0;
 
   return {
@@ -3440,10 +3473,56 @@ const computedHorasCriarModal = computed(() => {
   };
 });
 
+const isDiaFeriasColaborador = (dia: number): boolean => {
+  const funcId = Number(criarForm.funcionario_id);
+  if (!funcId) return false;
+
+  // 1. Verificar períodos de férias cadastrados no objeto do funcionário (data_inicio <= data <= data_fim)
+  const fObj = todosFuncionarios.value.find(f => Number(f.id) === funcId) || selectedFuncionarioObj.value;
+  if (fObj && Array.isArray((fObj as any).ferias) && (fObj as any).ferias.length > 0) {
+    const mesStr = String(criarForm.mes).padStart(2, '0');
+    const diaStr = String(dia).padStart(2, '0');
+    const dataAlvo = `${criarForm.ano}-${mesStr}-${diaStr}`;
+    const emFerias = (fObj as any).ferias.some((feria: any) => {
+      const ini = String(feria.data_inicio || '').substring(0, 10);
+      const fim = String(feria.data_fim || '').substring(0, 10);
+      return ini && fim && dataAlvo >= ini && dataAlvo <= fim;
+    });
+    if (emFerias) return true;
+  }
+
+  // 2. Fallback: verificar na linha da matriz (row.dias) se o mês/ano corresponder ao da matriz carregada
+  if (Number(criarForm.mes) === Number(selectedMes.value) && Number(criarForm.ano) === Number(selectedAno.value)) {
+    const row = (editingRowFallback.value && Number(editingRowFallback.value.funcionario_id) === funcId)
+      ? editingRowFallback.value
+      : matrixData.value.find(r => Number(r.funcionario_id) === funcId);
+    const diaRow = row?.dias?.find(d => Number(d.dia) === Number(dia));
+    if (diaRow?.is_ferias) return true;
+  }
+
+  return false;
+};
+
+const aplicarFeriasNosDiasCriar = () => {
+  criarDias.value.forEach(d => {
+    const emFerias = isDiaFeriasColaborador(d.dia);
+    if (emFerias) {
+      d.legenda_sigla = 'FE';
+      d.descricao = 'Férias';
+      d.is_ferias = true;
+    } else if (d.is_ferias) {
+      d.legenda_sigla = '';
+      d.descricao = undefined;
+      d.is_ferias = false;
+    }
+  });
+};
+
 const onCriarUnidadeChange = () => {
   // Ao mudar a unidade, reseta o posto e colaborador (o filtro vai atualizar)
   criarForm.posto_id = null;
   criarForm.funcionario_id = 0;
+  setupCriarDias();
 };
 
 const onCriarPostoChange = () => {
@@ -3456,11 +3535,28 @@ const onCriarPostoChange = () => {
   }
   // Reseta o colaborador selecionado (o filtro vai atualizar)
   criarForm.funcionario_id = 0;
+  setupCriarDias();
 };
 
-const onFuncionarioChange = () => {
-  // Não precisa mais alterar a unidade ao selecionar colaborador,
-  // pois agora a unidade é selecionada primeiro
+const onFuncionarioChange = async () => {
+  // Ao selecionar um colaborador no modo criação, preenche automaticamente os dias de férias com 'FE' e os bloqueia
+  setupCriarDias();
+  if (criarForm.funcionario_id) {
+    try {
+      const resFunc = await api.get(`/api/funcionarios/${criarForm.funcionario_id}`);
+      if (resFunc.data) {
+        const idx = todosFuncionarios.value.findIndex(f => f.id === Number(criarForm.funcionario_id));
+        if (idx > -1) {
+          todosFuncionarios.value[idx] = resFunc.data;
+        } else {
+          todosFuncionarios.value.push(resFunc.data);
+        }
+      }
+    } catch (e) {
+      console.warn('Não foi possível atualizar férias do funcionário:', e);
+    }
+    aplicarFeriasNosDiasCriar();
+  }
 };
 
 const openCriarModal = () => {
@@ -3534,10 +3630,12 @@ const openEditarGrade = async (row: ColaboradorGradeRow) => {
 
   for (let d = 1; d <= numDias; d++) {
     const existingDia = row.dias.find(item => item.dia === d);
+    const emFerias = Boolean(existingDia?.is_ferias || isDiaFeriasColaborador(d));
     diasList.push({
       dia: d,
-      legenda_sigla: existingDia?.sigla || '',
-      descricao: existingDia?.descricao || undefined
+      legenda_sigla: emFerias ? 'FE' : (existingDia?.sigla || ''),
+      descricao: emFerias ? 'Férias' : (existingDia?.descricao || undefined),
+      is_ferias: emFerias
     });
   }
   criarDias.value = diasList;
@@ -3548,9 +3646,12 @@ const setupCriarDias = () => {
   const numDias = totalDiasMesCriar.value;
   const diasList: CriarDiaItem[] = [];
   for (let d = 1; d <= numDias; d++) {
+    const emFerias = isDiaFeriasColaborador(d);
     diasList.push({
       dia: d,
-      legenda_sigla: ''
+      legenda_sigla: emFerias ? 'FE' : '',
+      descricao: emFerias ? 'Férias' : undefined,
+      is_ferias: emFerias
     });
   }
   criarDias.value = diasList;
@@ -3563,6 +3664,12 @@ const applyQuickFill = (mode: 'weekdays' | 'all') => {
   }
   const feriados = feriadosMesCriarMap.value;
   criarDias.value.forEach(d => {
+    if (d.is_ferias || isDiaFeriasColaborador(d.dia)) {
+      d.legenda_sigla = 'FE';
+      d.descricao = 'Férias';
+      d.is_ferias = true;
+      return;
+    }
     const isWk = isWeekendInMes(d.dia, criarForm.mes, criarForm.ano);
     const isFeriado = !!feriados[d.dia];
 
@@ -3589,7 +3696,13 @@ const applyQuickFill = (mode: 'weekdays' | 'all') => {
 
 const clearAllDias = () => {
   criarDias.value.forEach(d => {
-    d.legenda_sigla = '';
+    if (d.is_ferias || isDiaFeriasColaborador(d.dia)) {
+      d.legenda_sigla = 'FE';
+      d.descricao = 'Férias';
+      d.is_ferias = true;
+    } else {
+      d.legenda_sigla = '';
+    }
   });
 };
 

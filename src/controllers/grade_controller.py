@@ -186,6 +186,11 @@ class GradeController:
         elif is_diarista:
             horas_diarista = round(carga_semanal / 5.0, 1)
 
+        horas_ferias_padrao = round(carga_semanal / 5.0, 1) if carga_semanal == 24 else (
+            horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1)
+        )
+        tem_ferias_na_grade = any((s or "").strip().upper() in ("FE", "FERIAS", "FÉRIAS") for s in todas_siglas)
+
         # Calcular horas na grade sendo salva/alterada e nos dias úteis trabalhados
         horas_por_dia = {}
         horas_grade = 0.0
@@ -194,14 +199,15 @@ class GradeController:
             if sig:
                 dia_num = int(d.get("dia", 0))
                 is_dia_util_semana = (1 <= dia_num <= last_day and date(ano, mes, dia_num).weekday() < 5)
-                horas_ferias_dia = (
-                    (horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1))
-                    if is_dia_util_semana
-                    else 0.0
+                horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
+                horas_diarista_dia = (
+                    horas_ferias_padrao
+                    if (sig.strip().upper() in ("FR", "FD", "FD0", "FER", "FERIADO") and carga_semanal == 24 and tem_ferias_na_grade)
+                    else horas_diarista
                 )
                 h = GradeProvider.calcular_horas_turno(
                     sig,
-                    horas_diarista=horas_diarista,
+                    horas_diarista=horas_diarista_dia,
                     horas_ferias_dia=horas_ferias_dia,
                     is_dia_util_semana=is_dia_util_semana
                 )
@@ -214,11 +220,7 @@ class GradeController:
             for od in og.dias:
                 if od.legenda_sigla:
                     is_dia_util_semana = (1 <= od.dia <= last_day and date(ano, mes, od.dia).weekday() < 5)
-                    horas_ferias_dia = (
-                        (horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1))
-                        if is_dia_util_semana
-                        else 0.0
-                    )
+                    horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
                     h = GradeProvider.calcular_horas_turno(
                         od.legenda_sigla,
                         horas_diarista=horas_diarista,
