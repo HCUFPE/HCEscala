@@ -46,6 +46,13 @@ class DivgpUnidadeStatusItem(BaseModel):
     total_sem_grade: int
     percentual_conclusao: float
     status_homologacao: str
+    unidade_publicada: bool = False
+    versao_publicada: int = 0
+    total_versoes_publicadas: int = 0
+    is_republicada: bool = False
+    permite_republicacao: bool = False
+    ultima_data_publicacao: Optional[str] = None
+    ultimo_publicado_por: Optional[str] = None
 
 class DivgpStatusUnidadesResponse(BaseModel):
     mes: int
@@ -83,6 +90,18 @@ class DivgpEscalaDetalheItem(BaseModel):
     observacao: Optional[str] = None
     login_responsavel: Optional[str] = None
     data_alteracao: Optional[str] = None
+    enviado_por: Optional[str] = None
+    data_envio: Optional[str] = None
+    revisado_por: Optional[str] = None
+    data_revisao: Optional[str] = None
+    aprovado_por: Optional[str] = None
+    data_aprovacao: Optional[str] = None
+    publicado_por: Optional[str] = None
+    data_publicacao: Optional[str] = None
+    versao_publicada: int = 0
+    devolvido_por: Optional[str] = None
+    data_devolucao: Optional[str] = None
+    justificativa_devolucao: Optional[str] = None
     carga_horaria_semanal: int = 40
     carga_horaria_mensal_teto: float = 160.0
     total_horas_escaladas: float = 0.0
@@ -147,5 +166,92 @@ async def get_todas_escalas(
         status=status,
         cargo_id=cargo_id,
         search=search,
+        is_admin=user_info["is_admin"]
+    )
+
+
+class DivgpPublicarUnidadeRequest(BaseModel):
+    forcar_envio_incompleto: bool = False
+    motivo_republicacao: Optional[str] = None
+
+
+class DivgpReabrirUnidadeRequest(BaseModel):
+    motivo: Optional[str] = None
+
+
+@router.post("/unidades/{unidade_id}/publicar")
+@digp_router.post("/unidades/{unidade_id}/publicar")
+async def publicar_unidade_individual(
+    unidade_id: int,
+    mes: int = Query(..., ge=1, le=12),
+    ano: int = Query(..., ge=2000, le=2100),
+    forcar_envio_incompleto: bool = Query(False),
+    data: Optional[DivgpPublicarUnidadeRequest] = None,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Publica (ou republica após correção) uma unidade individualmente pela DIVGP,
+    sem necessidade de aguardar que todas as unidades estejam concluídas,
+    preservando a versão anterior no histórico de versões publicadas.
+    """
+    forcar = forcar_envio_incompleto or (data.forcar_envio_incompleto if data else False)
+    motivo = data.motivo_republicacao if data else None
+    return await DivgpController.publicar_unidade_individual(
+        session=session,
+        unidade_id=unidade_id,
+        mes=mes,
+        ano=ano,
+        username=user_info["username"],
+        user_groups=user_info.get("groups"),
+        is_admin=user_info["is_admin"],
+        forcar_envio_incompleto=forcar,
+        motivo_republicacao=motivo
+    )
+
+
+@router.post("/unidades/{unidade_id}/reabrir-correcao")
+@digp_router.post("/unidades/{unidade_id}/reabrir-correcao")
+async def reabrir_unidade_para_correcao(
+    unidade_id: int,
+    mes: int = Query(..., ge=1, le=12),
+    ano: int = Query(..., ge=2000, le=2100),
+    data: Optional[DivgpReabrirUnidadeRequest] = None,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Reabre uma unidade já publicada para correção, preservando a versão publicada anterior no histórico
+    para permitir posterior republicação.
+    """
+    motivo = data.motivo if data else None
+    return await DivgpController.reabrir_unidade_para_correcao(
+        session=session,
+        unidade_id=unidade_id,
+        mes=mes,
+        ano=ano,
+        username=user_info["username"],
+        motivo=motivo,
+        is_admin=user_info["is_admin"]
+    )
+
+
+@router.get("/unidades/{unidade_id}/versoes-publicadas")
+@digp_router.get("/unidades/{unidade_id}/versoes-publicadas")
+async def get_versoes_publicadas_unidade(
+    unidade_id: int,
+    mes: int = Query(..., ge=1, le=12),
+    ano: int = Query(..., ge=2000, le=2100),
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Lista todas as versões publicadas de uma unidade no mês/ano com seus snapshots preservados.
+    """
+    return await DivgpController.get_versoes_publicadas_unidade(
+        session=session,
+        unidade_id=unidade_id,
+        mes=mes,
+        ano=ano,
         is_admin=user_info["is_admin"]
     )

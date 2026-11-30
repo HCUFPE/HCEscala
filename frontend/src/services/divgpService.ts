@@ -1,4 +1,5 @@
 import api from './api';
+import type { UnidadePublicacaoVersaoItem } from './gradeService';
 
 export interface DivgpSumario {
   total_unidades: number;
@@ -24,6 +25,13 @@ export interface DivgpUnidadeStatusItem {
   total_sem_grade: number;
   percentual_conclusao: number;
   status_homologacao: 'HOMOLOGADA_100' | 'PARCIAL' | 'SEM_ENVIO';
+  unidade_publicada?: boolean;
+  versao_publicada?: number;
+  total_versoes_publicadas?: number;
+  is_republicada?: boolean;
+  permite_republicacao?: boolean;
+  ultima_data_publicacao?: string | null;
+  ultimo_publicado_por?: string | null;
 }
 
 export interface DivgpStatusUnidadesResponse {
@@ -64,6 +72,18 @@ export interface DivgpEscalaDetalheItem {
   observacao?: string | null;
   login_responsavel?: string | null;
   data_alteracao?: string | null;
+  enviado_por?: string | null;
+  data_envio?: string | null;
+  revisado_por?: string | null;
+  data_revisao?: string | null;
+  aprovado_por?: string | null;
+  data_aprovacao?: string | null;
+  publicado_por?: string | null;
+  data_publicacao?: string | null;
+  versao_publicada?: number;
+  devolvido_por?: string | null;
+  data_devolucao?: string | null;
+  justificativa_devolucao?: string | null;
   carga_horaria_semanal: number;
   carga_horaria_mensal_teto: number;
   total_horas_escaladas: number;
@@ -96,6 +116,42 @@ export const divgpService = {
     search?: string;
   }): Promise<DivgpEscalaDetalheItem[]> {
     const res = await api.get<DivgpEscalaDetalheItem[]>('/api/divgp/todas-escalas', { params });
+    return res.data;
+  },
+
+  async publicarUnidadeIndividual(
+    unidade_id: number,
+    mes: number,
+    ano: number,
+    options?: { forcar_envio_incompleto?: boolean; motivo_republicacao?: string }
+  ) {
+    const res = await api.post(`/api/divgp/unidades/${unidade_id}/publicar`, options || {}, {
+      params: { mes, ano, forcar_envio_incompleto: options?.forcar_envio_incompleto || false }
+    });
+    return res.data;
+  },
+
+  async reabrirUnidadeParaCorrecao(
+    unidade_id: number,
+    mes: number,
+    ano: number,
+    motivo?: string
+  ) {
+    const res = await api.post(`/api/divgp/unidades/${unidade_id}/reabrir-correcao`, { motivo }, {
+      params: { mes, ano }
+    });
+    return res.data;
+  },
+
+  async getVersoesPublicadasUnidade(
+    unidade_id: number,
+    mes: number,
+    ano: number
+  ): Promise<UnidadePublicacaoVersaoItem[]> {
+    const res = await api.get<UnidadePublicacaoVersaoItem[]>(
+      `/api/divgp/unidades/${unidade_id}/versoes-publicadas`,
+      { params: { mes, ano } }
+    );
     return res.data;
   }
 };

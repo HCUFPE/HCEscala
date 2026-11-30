@@ -45,11 +45,11 @@ Ativado automaticamente quando a variável `AD_URL` não estiver definida no arq
 
 | Perfil / Papel | Critério de Detecção | Permissões no Sistema |
 | :--- | :--- | :--- |
-| **1. Supervisor de Posto de Serviço** | Usuário cadastrado no nível `POSTO` | • Elabora manualmente ou copia escalas dos colaboradores do seu posto (ou múltiplos postos).<br>• Status inicial da escala: **⚪ Em Elaboração**.<br>• Submete para a chefia da unidade através da ação **"Aprovar para Unidade"**. |
-| **2. Gerente da Unidade** | Usuário cadastrado no nível `UORG` / Unidade | • Valida as escalas de todos os postos de sua unidade.<br>• Se encontrar divergências: **"Devolver para Correção do Chefe do Posto"**.<br>• Estando tudo correto: **"Enviar para DIVGP"** para homologação final. |
-| **3. Gerente da DIVGP** | Usuário com nível `DIVGP_ADMIN` ou grupo AD `DIVGP` | • Valida e homologa as escalas recebidas de todas as unidades hospitalares.<br>• Publica a escala (**🟢 Publicada**), oficializando-a para visualização do usuário final e bloqueando edições.<br>• Pode devolver para a unidade caso identifique inconformidades. |
-| **4. Administrador do Sistema** | Usuário `admin` ou grupo AD `GLO-SEC-HCPE-SETISD` | • Acesso irrestrito a todas as funcionalidades do sistema (UORGs, postos, funcionários, atribuição de chefias/gerências, legendas, auditoria, cadastros, reabertura de escalas). |
-| **Usuário Final / Consulta Geral** | Colaboradores autenticados sem função de gestão | • Visualização das escalas **publicadas** para consulta de seus plantões e horários de trabalho (sem permissão de edição). |
+| **1. Supervisor de Posto de Serviço** | Usuário cadastrado no nível `POSTO` | • Elabora manualmente ou copia escalas dos colaboradores do seu posto (`⚪ Em elaboração`).<br>• Consulta o **Painel de Conferência da Unidade (5.3)** e envia individualmente ou por lote para revisão da chefia da unidade (`🔵 Aguardando revisão`), mediante validação de carga horária e inconsistências (5.2).<br>• Visualiza a **Fonte Única de Férias** dos colaboradores (sem permissão de edição de férias). |
+| **2. Gerente da Unidade** | Usuário cadastrado no nível `UORG` / Unidade | • Inicia revisão (`🟣 Em revisão`) e valida as escalas dos postos de sua unidade.<br>• Se encontrar divergências: devolve para correção com justificativa obrigatória (`🟠 Devolvida para correção`).<br>• Estando em conformidade no **Painel de Conferência da Unidade**: encaminha individualmente ou o lote da unidade para a DIVGP (`🔷 Aguardando DIVGP`).<br>• Visualiza a **Fonte Única de Férias** dos colaboradores (sem permissão de edição de férias). |
+| **3. Gerente da DIVGP** | Usuário com nível `DIVGP_ADMIN` ou grupo AD `DIVGP` | • **Exclusividade na Gestão da Fonte Única de Férias:** Único perfil autorizado a cadastrar, importar em lote (planilha/CSV com pré-validação), alterar/corrigir ou excluir períodos de férias (`POST/PUT/DELETE /api/funcionarios/{id}/ferias` e `POST /api/funcionarios/ferias/importar-lote`), com reflexo automático nas escalas.<br>• Inicia análise técnica (`💠 Em análise DIVGP`), aprova (`🟡 Aprovada`), devolve para correção (`🟠 Devolvida para correção`), publica/republica cada unidade individualmente (`🟢 Publicada`) e reabre unidades para correção preservando o histórico de versões (`v1`, `v2`...). |
+| **4. Administrador do Sistema** | Usuário `admin` ou grupo AD `GLO-SEC-HCPE-SETISD` | • Acesso irrestrito a todas as funcionalidades do sistema (UORGs, postos, funcionários, atribuição de chefias/gerências, legendas, auditoria, cadastros, reabertura de escalas e unidades). |
+| **5. Consulta Pública / Colaborador (`/consulta-publica`)** | Acesso público sem login ou colaboradores autenticados | • Consulta pública sem exigência de autenticação em `/consulta-publica` (`/api/consulta-publica/*`).<br>• Visualiza **exclusivamente escalas publicadas** (`🟢 Publicada`) por Unidade, Posto de Serviço, Colaborador, Mês e Ano, com impressão A4 Paisagem, exportação em PDF e **Histórico de Escalas Publicadas (`Unidade \| Competência \| Versão \| Publicação`)**. |
 
 ---
 
@@ -64,12 +64,15 @@ O endpoint `GET /api/gerencias/meu-escopo` (ou `GET /api/gerencias/me`) retorna 
 
 ---
 
-## 5. Login Obrigatório Global e Persistência de Sessão
+## 5. Proteção das Rotas Internas, Consulta Pública Isolada e Persistência de Sessão
 
-- **Obrigatoriedade de Autenticação:**
-  - Todas as páginas e recursos da aplicação são protegidos contra acesso anônimo via `router.beforeEach`.
-  - Ao entrar em qualquer URL sem credenciais ativas, o sistema redireciona automaticamente para `/login?redirect={url}`, garantindo retorno fluido à página desejada após o login.
+- **Obrigatoriedade de Autenticação nas Rotas Internas:**
+  - Todas as páginas administrativas e de gestão (`/grade`, `/painel-divgp`, `/funcionarios`, `/organizacao`, `/gerentes`, `/audit-logs`, etc.) são protegidas contra acesso anônimo via `router.beforeEach` e `Depends(auth_handler.decode_token)`.
+  - Ao entrar em qualquer rota protegida sem credenciais ativas, o sistema redireciona automaticamente para `/login?redirect={url}`, garantindo retorno fluido à página desejada após o login.
+- **Página Pública de Consulta (`/consulta-publica`):**
+  - Declarada com `meta: { isPublic: true, layout: 'PublicLayout' }`, permitindo consulta sem login por Unidade, Posto de Serviço, Colaborador, Mês e Ano.
+  - Consome exclusivamente os endpoints `/api/consulta-publica/*`, que aplicam filtro rígido `Grade.status == "Publicada"` no banco de dados para garantir que escalas não publicadas jamais sejam expostas.
 - **Persistência de Dados e Sessão:**
-  - O token JWT (`accessToken`) e o objeto do usuário logado (`authUser`) são armazenados no `localStorage` do navegador.
+  - O token JWT (`accessToken`) e o objeto do usuário logado (`authUser`) são armazenados no `localStorage` do navegador, enquanto o Refresh Token é mantido exclusivamente em cookie `HttpOnly`.
   - O usuário permanece autenticado durante toda a navegação, permitindo alternar abas ou atualizar a página (F5) sem interrupções.
   - Ao executar o Logout, todos os dados salvos em cache e cookies de sessão são purgados imediatamente.

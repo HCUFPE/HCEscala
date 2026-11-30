@@ -37,6 +37,11 @@
           <span>Escala</span>
         </router-link>
 
+        <router-link to="/consulta-publica" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-emerald-900/50 hover:text-white text-emerald-200">
+          <CalendarDaysIcon class="h-6 w-6 text-emerald-300" />
+          <span class="font-semibold">Consulta Pública</span>
+        </router-link>
+
         <router-link to="/legendas" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
           <TagIcon class="h-6 w-6" />
           <span>Legendas</span>

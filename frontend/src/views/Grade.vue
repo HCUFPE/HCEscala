@@ -111,6 +111,15 @@
 
         <!-- Action Buttons -->
         <button 
+          @click="openCentralFeriasModal()" 
+          class="inline-flex items-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all shadow-xs cursor-pointer"
+          title="Fonte Única de Férias: consulta, gerenciamento DIVGP, importação controlada e sincronização automática com as escalas"
+        >
+          <SunIcon class="h-4 w-4 text-amber-600" />
+          <span>{{ authStore.isAdmin ? 'Central de Férias (DIVGP)' : 'Fonte Única de Férias' }}</span>
+        </button>
+
+        <button 
           @click="openCopiarModal" 
           class="inline-flex items-center gap-2 bg-white hover:bg-gray-50 text-paper-sidebar border border-gray-300 px-3.5 py-2 rounded-lg text-sm font-medium transition-all shadow-xs hover:border-gray-400 cursor-pointer"
         >
@@ -129,7 +138,7 @@
     </div>
 
     <!-- Summary KPI Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <!-- Total Colaboradores -->
       <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 hover:border-paper-primary/40 transition-all">
         <div class="flex items-center justify-between">
@@ -145,12 +154,16 @@
       </div>
 
       <!-- Férias/Afastados no Mês -->
-      <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 hover:border-paper-warning/40 transition-all">
+      <div 
+        @click="openCentralFeriasModal()"
+        class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 hover:border-amber-400 transition-all cursor-pointer"
+        title="Clique para abrir a Fonte Única de Férias e verificar o reflexo nas escalas"
+      >
         <div class="flex items-center justify-between">
           <div>
-            <p class="text-xs font-semibold text-paper-text uppercase tracking-wider">Férias / Afastamentos</p>
+            <p class="text-xs font-semibold text-paper-text uppercase tracking-wider">Férias (Fonte Única)</p>
             <p class="text-3xl font-extrabold text-amber-700 mt-1">{{ indicators.total_ferias }}</p>
-            <p class="text-xs text-gray-500 mt-1">Colaboradores em gozo no mês</p>
+            <p class="text-xs text-gray-500 mt-1">Refletidas automaticamente na escala</p>
           </div>
           <div class="p-3 bg-amber-50 text-amber-600 rounded-xl">
             <SunIcon class="h-6 w-6" />
@@ -168,6 +181,27 @@
           </div>
           <div class="p-3 bg-purple-50 text-purple-600 rounded-xl">
             <ArrowsRightLeftIcon class="h-6 w-6" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Inconsistências de Carga Horária -->
+      <div 
+        class="bg-white p-5 rounded-xl shadow-sm border transition-all"
+        :class="(indicators.total_inconsistencias || 0) > 0 ? 'border-rose-300 bg-rose-50/30 hover:border-rose-400' : 'border-gray-200 hover:border-emerald-300'"
+      >
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-xs font-semibold text-paper-text uppercase tracking-wider">Inconsistências (CH)</p>
+            <p class="text-3xl font-extrabold mt-1" :class="(indicators.total_inconsistencias || 0) > 0 ? 'text-rose-700' : 'text-emerald-700'">
+              {{ indicators.total_inconsistencias || 0 }}
+            </p>
+            <p class="text-xs text-gray-500 mt-1">
+              {{ (indicators.total_inconsistencias || 0) > 0 ? 'Divergência planejada x contratual' : 'Escalas compatíveis com contrato' }}
+            </p>
+          </div>
+          <div class="p-3 rounded-xl" :class="(indicators.total_inconsistencias || 0) > 0 ? 'bg-rose-100 text-rose-600' : 'bg-emerald-50 text-emerald-600'">
+            <CheckCircleIcon class="h-6 w-6" />
           </div>
         </div>
       </div>
@@ -239,7 +273,7 @@
       <div class="space-y-1 w-full sm:w-64">
         <label class="block text-xs font-semibold text-paper-text uppercase flex items-center justify-between">
           <span>Status da Escala</span>
-          <span class="text-[10px] text-emerald-700 font-bold">Fluxo</span>
+          <span class="text-[10px] text-emerald-700 font-bold">Fluxo (8 Etapas)</span>
         </label>
         <select 
           v-model="selectedStatus" 
@@ -247,11 +281,15 @@
           class="form-control text-sm w-full font-medium"
         >
           <option value="Todos">Todos os Status</option>
-          <option value="Rascunho">⚪ Em Elaboração (Chefe do Posto)</option>
-          <option value="Enviada_Superior">🔵 Enviada para Unidade (Aguardando Chefe da Unidade)</option>
-          <option value="Devolvida">🟠 Devolvida para Ajuste (Retornada ao Posto)</option>
-          <option value="DIVGP_PUBLICADAS">🟢 Publicadas pela DIVGP (Oficial / Bloqueada)</option>
-          <option value="Pendente">⚪ Sem Escala Cadastrada</option>
+          <option value="Rascunho">⚪ Em elaboração — Escala sendo preenchida pelo supervisor</option>
+          <option value="Enviada_Superior">🔵 Aguardando revisão — Enviada à chefia da unidade</option>
+          <option value="Em_Revisao">🟣 Em revisão — Chefia da unidade está revisando</option>
+          <option value="Aguardando_DIVGP">🔷 Aguardando DIVGP — Lote encaminhado à DIVGP</option>
+          <option value="Em_Analise_DIVGP">💠 Em análise DIVGP — DIVGP está analisando</option>
+          <option value="Devolvida">🟠 Devolvida para correção — Necessita ajuste</option>
+          <option value="Aprovada">🟡 Aprovada — Aprovada para publicação</option>
+          <option value="DIVGP_PUBLICADAS">🟢 Publicada — Escala disponibilizada para consulta</option>
+          <option value="Pendente">🔴 Sem Escala Cadastrada</option>
         </select>
       </div>
 
@@ -290,6 +328,16 @@
           </h3>
           <span class="text-xs bg-blue-500/30 text-blue-100 px-2 py-0.5 rounded-full">
             {{ matrixData.length }} colaborador(es)
+          </span>
+
+          <!-- Identificação da Unidade Publicada e Versão Atual -->
+          <span 
+            v-if="selectedUnidadeId && ultimaVersaoPublicadaUnidade" 
+            class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-400 text-emerald-950 shadow-xs"
+            :title="`Unidade publicada em ${formatDateTimeBR(ultimaVersaoPublicadaUnidade.data_publicacao)} por ${ultimaVersaoPublicadaUnidade.publicado_por}`"
+          >
+            <span>🟢 {{ ultimaVersaoPublicadaUnidade.is_republicacao ? `Unidade Republicada (v${ultimaVersaoPublicadaUnidade.versao})` : `Unidade Publicada (v${ultimaVersaoPublicadaUnidade.versao})` }}</span>
+            <span class="text-[10.5px] font-mono opacity-85">· {{ formatDateTimeBR(ultimaVersaoPublicadaUnidade.data_publicacao) }}</span>
           </span>
 
           <!-- Chips com os Filtros Selecionados Atualmente -->
@@ -350,27 +398,82 @@
             </button>
           </div>
         </div>
-        <div class="flex items-center gap-3">
-          <!-- Ação em lote: Aprovar Todas para Unidade (Supervisor do Posto ou Admin) -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <!-- Botão Painel de Conferência da Unidade (5.3) -->
+          <button 
+            v-if="selectedUnidadeId"
+            @click="openPainelConferenciaUnidade" 
+            class="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-gray-950 rounded-lg text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            title="Abrir Painel de Conferência da Unidade antes do envio da escala para a chefia da unidade ou DIVGP"
+          >
+            <CheckCircleIcon class="h-4 w-4 text-gray-900" />
+            <span>Painel de Conferência</span>
+          </button>
+
+          <!-- Ação em lote 1: Enviar para Revisão da Chefia da Unidade (Supervisor do Posto ou Admin) -->
           <button 
             v-if="selectedUnidadeId && (!isTopLevelForSelectedUnit || authStore.isAdmin)"
             @click="enviarLoteSuperior" 
             class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-            title="Finalizar e aprovar todas as escalas elaboradas do posto para a Chefia da Unidade."
+            title="Controle de envio por lote ao Chefe da Unidade (Status: Aguardando revisão)."
           >
             <ArrowUpCircleIcon class="h-4 w-4" />
-            <span>Aprovar para Unidade</span>
+            <span>Enviar Lote p/ Revisão</span>
           </button>
 
-          <!-- Ação em lote: Aprovar e Enviar Todas para DIVGP (Chefia da Unidade, DIVGP ou Admin) -->
+          <!-- Ação em lote 2: Encaminhar Lote à DIVGP (Chefia da Unidade ou Admin) -->
           <button 
             v-if="selectedUnidadeId && (isTopLevelForSelectedUnit || authStore.isAdmin)"
+            @click="enviarLoteDivgpUnidade" 
+            class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            title="Encaminhar lote revisado à DIVGP (Status: Aguardando DIVGP)."
+          >
+            <ArrowUpCircleIcon class="h-4 w-4" />
+            <span>Encaminhar Lote à DIVGP</span>
+          </button>
+
+          <!-- Ação em lote 3: Publicar / Republicar Unidade Individualmente (DIVGP / Admin) -->
+          <button 
+            v-if="selectedUnidadeId && authStore.isAdmin"
             @click="publishAllUnidade" 
             class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-            title="Aprovar e enviar todas as escalas desta unidade para a DIVGP."
+            :title="ultimaVersaoPublicadaUnidade ? `Republicar unidade após correção (gera Versão v${ultimaVersaoPublicadaUnidade.versao + 1} preservando a v${ultimaVersaoPublicadaUnidade.versao} no histórico)` : 'Publicar esta unidade individualmente para consulta (Status: Publicada).'"
           >
             <MegaphoneIcon class="h-4 w-4" />
-            <span>Aprovar para DIVGP</span>
+            <span>{{ ultimaVersaoPublicadaUnidade ? `Republicar Unidade (v${ultimaVersaoPublicadaUnidade.versao + 1})` : 'Publicar Unidade (DIVGP)' }}</span>
+          </button>
+
+          <!-- Botão Reabrir Unidade para Correção (DIVGP / Admin) -->
+          <button 
+            v-if="selectedUnidadeId && authStore.isAdmin && hasGradesPublicadasNaUnidade"
+            @click="reabrirUnidadeAtualParaCorrecao" 
+            class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-gray-950 rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            title="Reabrir as escalas publicadas desta unidade para correção e posterior republicação (preservando a versão anterior no histórico)"
+          >
+            <LockOpenIcon class="h-4 w-4" />
+            <span>Reabrir Unidade p/ Correção</span>
+          </button>
+
+          <!-- Botão Histórico de Versões Publicadas da Unidade -->
+          <button 
+            v-if="selectedUnidadeId && (versoesPublicadasUnidade.length > 0 || hasGradesPublicadasNaUnidade)"
+            @click="openVersoesPublicadasModal" 
+            class="px-2.5 py-1.5 bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-100 border border-emerald-400/40 rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            title="Ver histórico das versões publicadas desta unidade e consultar versões anteriores preservadas"
+          >
+            <CheckCircleIcon class="h-4 w-4 text-emerald-300" />
+            <span>Versões Publicadas{{ ultimaVersaoPublicadaUnidade ? ` (v${ultimaVersaoPublicadaUnidade.versao})` : '' }}</span>
+          </button>
+
+          <!-- Botão Histórico de Movimentações do Lote da Unidade -->
+          <button 
+            v-if="selectedUnidadeId"
+            @click="openHistoricoLoteModal" 
+            class="px-2.5 py-1.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            title="Consultar histórico de envios, revisões, aprovações e devoluções do lote desta unidade"
+          >
+            <ClockIcon class="h-4 w-4 text-amber-300" />
+            <span>Histórico do Lote</span>
           </button>
           <div class="hidden md:flex items-center gap-2.5 text-xs text-blue-200 border-l border-blue-400/30 pl-3">
             <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-blue-100 border border-blue-300 inline-block"></span> M</span>
@@ -496,10 +599,24 @@
                 <div class="font-semibold text-gray-900 truncate text-[10px] sm:text-[10.5px] leading-tight" :title="(row.matricula ? row.matricula + ' - ' : '') + row.nome + ((row.cargo && row.cargo !== '-') ? ' (' + row.cargo + ')' : '')">
                   <span>{{ formatProfissional70(row) }}</span>
                 </div>
-                <!-- Badge exclusivo de Férias se estiver em gozo no mês -->
+                <!-- Badge funcional da Fonte Única de Férias com datas vigentes e origem oficial -->
                 <div v-if="row.is_ferias_mes" class="flex flex-wrap gap-1 mt-0.5">
-                  <span class="px-1.5 py-0.2 rounded text-[8.5px] font-semibold bg-rose-100 text-rose-700 border border-rose-200">
-                    Férias
+                  <span 
+                    v-if="row.ferias_periodos && row.ferias_periodos.length > 0"
+                    v-for="fp in row.ferias_periodos"
+                    :key="fp.id"
+                    @click.stop="openCentralFeriasModal(row.funcionario_id)"
+                    class="px-1.5 py-0.2 rounded text-[8.5px] font-bold bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 cursor-pointer inline-flex items-center gap-1"
+                    :title="`Férias Vigentes (${formatDateBR(fp.data_inicio)} a ${formatDateBR(fp.data_fim)}) · Origem Oficial: ${fp.origem_dados || 'CADASTRO_DIVGP'} · Responsável: ${fp.login || 'DIVGP'}${authStore.isAdmin ? ' (Clique para gerenciar na Central de Férias DIVGP)' : ''}`"
+                  >
+                    <span>🏖️ Férias: {{ formatDateBR(fp.data_inicio).slice(0, 5) }} a {{ formatDateBR(fp.data_fim).slice(0, 5) }}</span>
+                  </span>
+                  <span 
+                    v-else
+                    @click.stop="openCentralFeriasModal(row.funcionario_id)"
+                    class="px-1.5 py-0.2 rounded text-[8.5px] font-semibold bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer"
+                  >
+                    🏖️ Férias
                   </span>
                 </div>
               </td>
@@ -521,8 +638,11 @@
                 <!-- Badge of shift / legend in current unit -->
                 <span 
                   v-if="diaItem.sigla" 
-                  :class="getSiglaBadgeClass(diaItem.sigla)"
-                  class="inline-block w-6 py-0.5 rounded text-[10px] font-bold shadow-xs cursor-default"
+                  :class="[
+                    getSiglaBadgeClass(diaItem.sigla),
+                    diaItem.sigla.length > 3 ? 'px-1 min-w-[24px] text-[8.5px]' : 'w-6 text-[10px]'
+                  ]"
+                  class="inline-block py-0.5 rounded font-bold shadow-xs cursor-default"
                   :title="getDiaTooltip(diaItem)"
                 >
                   {{ diaItem.sigla }}
@@ -569,22 +689,38 @@
                   <!-- Status Tag -->
                   <span 
                     v-if="row.ultrapassou_carga_horaria" 
-                    class="text-[9px] px-1.5 py-0.2 rounded-full font-black bg-rose-100 text-rose-700 border border-rose-300"
-                    :title="'Excedeu ' + row.horas_excedentes + 'h do teto mensal!'"
+                    class="text-[9px] px-1.5 py-0.2 rounded-full font-black bg-rose-100 text-rose-700 border border-rose-300 cursor-help"
+                    :title="row.detalhamento_carga_horaria || ('Divergência: Excedeu ' + row.horas_excedentes + 'h da carga horária contratual mensal!')"
                   >
                     ⚠️ +{{ row.horas_excedentes }}h
                   </span>
                   <span 
-                    v-else-if="row.total_horas_escaladas !== undefined && row.total_horas_escaladas === row.carga_horaria_mensal_teto && row.total_horas_escaladas > 0" 
-                    class="text-[9px] px-1.5 py-0.2 rounded-full font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"
+                    v-else-if="row.total_horas_escaladas !== undefined && (!row.incompleta_carga_horaria || row.total_horas_escaladas === row.carga_horaria_mensal_teto) && row.total_horas_escaladas > 0" 
+                    class="text-[9px] px-1.5 py-0.2 rounded-full font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-help"
+                    :title="row.detalhamento_carga_horaria || 'Carga horária planejada compatível com a carga horária contratual'"
                   >
                     ✓ Completa
+                  </span>
+                  <span 
+                    v-else-if="row.grade_id && row.incompleta_carga_horaria" 
+                    class="text-[9px] px-1.5 py-0.2 rounded-full font-bold border cursor-help"
+                    :class="row.tem_justificativa ? 'bg-blue-50 text-blue-700 border-blue-300' : 'bg-amber-100 text-amber-800 border-amber-300'"
+                    :title="row.detalhamento_carga_horaria || (row.tem_justificativa ? `Divergência justificada (${row.observacao})` : 'Inconsistência: Carga horária abaixo da contratual sem justificativa!')"
+                  >
+                    {{ row.tem_justificativa ? `ℹ️ -${row.saldo_horas}h (Justif.)` : `⚠️ Faltam ${row.saldo_horas}h` }}
                   </span>
                   <span 
                     v-else 
                     class="text-[9px] text-gray-500 font-medium"
                   >
                     {{ (row.saldo_horas && row.saldo_horas > 0) ? ('Faltam ' + row.saldo_horas + 'h') : '0h' }}
+                  </span>
+                  <span 
+                    v-if="row.grade_id && row.escala_incompleta_dias" 
+                    class="text-[8.5px] px-1 py-0.1 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold cursor-help"
+                    :title="`Escala incompleta: ${row.dias_preenchidos_count || 0}/${row.total_dias_mes || totalDiasMes} dias com lançamento (${row.dias_sem_lancamento_count || 0} dia(s) em branco)`"
+                  >
+                    📅 {{ row.dias_preenchidos_count || 0 }}/{{ row.total_dias_mes || totalDiasMes }}d
                   </span>
                 </div>
               </td>
@@ -594,61 +730,131 @@
                 class="px-2 py-2 text-center border-r border-gray-200 whitespace-nowrap select-none transition-colors"
                 :class="selectedDiaHighlight && hasPlantaoNoDia(row, selectedDiaHighlight) ? 'bg-amber-100/50' : ''"
               >
-                <div class="flex items-center justify-center">
+                <div class="flex flex-col items-center justify-center gap-0.5">
                   <span 
                     v-if="row.grade_id && row.grade_status !== 'Pendente'"
                     class="px-2 py-0.5 rounded text-[9.5px] font-bold border inline-flex items-center gap-1 shadow-2xs"
-                    :class="{
-                      'bg-emerald-100 text-emerald-800 border-emerald-300': row.grade_status === 'Publicada',
-                      'bg-blue-100 text-blue-800 border-blue-300': row.grade_status === 'Enviada_Superior' || row.grade_status === 'Enviada',
-                      'bg-rose-100 text-rose-800 border-rose-300': row.grade_status === 'Devolvida',
-                      'bg-amber-100 text-amber-800 border-amber-300': row.grade_status === 'Aprovada',
-                      'bg-gray-100 text-gray-700 border-gray-300': row.grade_status === 'Rascunho'
-                    }"
-                    :title="row.observacao ? `Obs: ${row.observacao}` : (row.grade_status === 'Publicada' ? 'Escala Homologada e Publicada pela DIVGP (Definitiva).' : 'Fluxo de aprovação em andamento')"
+                    :class="getStatusBadgeClass(row.grade_status)"
+                    :title="getRastreabilidadeTooltip(row)"
                   >
-                    <span v-if="row.grade_status === 'Publicada'">🟢 Publicada (DIVGP)</span>
-                    <span v-else-if="row.grade_status === 'Enviada_Superior' || row.grade_status === 'Enviada'">🔵 Enviada para Unidade</span>
-                    <span v-else-if="row.grade_status === 'Devolvida'">🟠 Devolvida para Posto</span>
-                    <span v-else-if="row.grade_status === 'Aprovada'">🟡 Aprovada</span>
-                    <span v-else-if="row.grade_status === 'Rascunho'">⚪ Em Elaboração</span>
+                    <span>{{ getStatusDisplayLabel(row.grade_status) }}</span>
                   </span>
                   <span v-else class="text-[9.5px] text-gray-400 italic">
                     Sem Escala
+                  </span>
+
+                  <!-- Resumo de Rastreabilidade (Quem enviou / revisou / aprovou / devolveu) -->
+                  <span 
+                    v-if="row.grade_id && ['Devolvida', 'Devolvida_Correcao'].includes(row.grade_status) && (row.justificativa_devolucao || row.devolvido_por)"
+                    class="text-[8.5px] text-rose-700 font-semibold max-w-[130px] truncate"
+                    :title="`Devolvida por ${row.devolvido_por || '-'}${row.data_devolucao ? ' em ' + formatDateTimeBR(row.data_devolucao) : ''}: ${row.justificativa_devolucao || row.observacao || ''}`"
+                  >
+                    ↩ {{ row.devolvido_por || 'Devolvida' }}{{ row.justificativa_devolucao ? ': ' + row.justificativa_devolucao : '' }}
+                  </span>
+                  <span 
+                    v-else-if="row.grade_id && (row.aprovado_por || row.publicado_por)"
+                    class="text-[8.5px] text-emerald-700 font-medium max-w-[130px] truncate"
+                    :title="getRastreabilidadeTooltip(row)"
+                  >
+                    ✓ Apr: {{ row.aprovado_por || row.publicado_por }}
+                  </span>
+                  <span 
+                    v-else-if="row.grade_id && row.revisado_por"
+                    class="text-[8.5px] text-purple-700 font-medium max-w-[130px] truncate"
+                    :title="getRastreabilidadeTooltip(row)"
+                  >
+                    👁 Rev: {{ row.revisado_por }}
+                  </span>
+                  <span 
+                    v-else-if="row.grade_id && row.enviado_por"
+                    class="text-[8.5px] text-blue-700 font-medium max-w-[130px] truncate"
+                    :title="getRastreabilidadeTooltip(row)"
+                  >
+                    📤 Env: {{ row.enviado_por }}
                   </span>
                 </div>
               </td>
 
               <!-- Actions column -->
               <td class="px-2 py-2 text-center border-gray-200 space-x-1 whitespace-nowrap">
-                <!-- Ação 1: Supervisor de Posto (ou Admin) aprova para a Unidade -->
+                <!-- Etapa 1 -> 2: Supervisor envia à chefia da unidade (Aguardando revisão) -->
                 <button 
-                  v-if="row.grade_id && (row.grade_status === 'Rascunho' || row.grade_status === 'Devolvida') && (!isTopLevelForSelectedUnit || authStore.isAdmin)" 
+                  v-if="row.grade_id && ['Rascunho', 'Em_Elaboracao', 'Devolvida', 'Devolvida_Correcao'].includes(row.grade_status) && (!isTopLevelForSelectedUnit || authStore.isAdmin)" 
                   @click="enviarSuperiorSingleGrade(row.grade_id)" 
                   class="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors inline-flex cursor-pointer"
-                  title="Aprovar para Unidade (Supervisor finaliza e encaminha escala ao Chefe da Unidade)"
+                  title="Enviar para Revisão (Enviada à chefia da unidade — Status: Aguardando revisão)"
                 >
                   <ArrowUpCircleIcon class="h-4 w-4" />
                 </button>
 
-                <!-- Ação 2: Chefe da Unidade (ou Admin) - Aprovar para DIVGP quando a escala foi submetida pelo posto -->
+                <!-- Etapa 2 -> 3: Chefia da unidade inicia revisão (Em revisão) -->
                 <button 
-                  v-if="row.grade_id && (row.grade_status === 'Enviada_Superior' || row.grade_status === 'Enviada' || (isTopLevelForSelectedUnit && row.grade_status !== 'Publicada'))" 
-                  @click="publishSingleGrade(row.grade_id)" 
-                  class="p-1 text-emerald-600 hover:bg-emerald-50 rounded transition-colors inline-flex cursor-pointer"
-                  title="Aprovar para DIVGP (Chefe da Unidade homologa e envia a escala)"
+                  v-if="row.grade_id && ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao'].includes(row.grade_status) && (isTopLevelForSelectedUnit || authStore.isAdmin)" 
+                  @click="iniciarRevisaoSingleGrade(row.grade_id)" 
+                  class="p-1 text-purple-600 hover:bg-purple-50 rounded transition-colors inline-flex cursor-pointer"
+                  title="Iniciar Revisão (Chefia da unidade está revisando — Status: Em revisão)"
+                >
+                  <EyeIcon class="h-4 w-4" />
+                </button>
+
+                <!-- Etapa 3 -> 4: Chefia da unidade encaminha à DIVGP (Aguardando DIVGP) -->
+                <button 
+                  v-if="row.grade_id && ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao', 'Em_Revisao', 'Rascunho', 'Em_Elaboracao'].includes(row.grade_status) && (isTopLevelForSelectedUnit || authStore.isAdmin)" 
+                  @click="enviarDivgpSingleGrade(row.grade_id)" 
+                  class="p-1 text-indigo-600 hover:bg-indigo-50 rounded transition-colors inline-flex cursor-pointer"
+                  title="Encaminhar à DIVGP (Lote encaminhado à DIVGP — Status: Aguardando DIVGP)"
+                >
+                  <MegaphoneIcon class="h-4 w-4" />
+                </button>
+
+                <!-- Etapa 4 -> 5: DIVGP inicia análise (Em análise DIVGP) -->
+                <button 
+                  v-if="row.grade_id && ['Aguardando_DIVGP'].includes(row.grade_status) && authStore.isAdmin" 
+                  @click="iniciarAnaliseDivgpSingleGrade(row.grade_id)" 
+                  class="p-1 text-cyan-700 hover:bg-cyan-50 rounded transition-colors inline-flex cursor-pointer"
+                  title="Iniciar Análise DIVGP (DIVGP está analisando — Status: Em análise DIVGP)"
+                >
+                  <MagnifyingGlassIcon class="h-4 w-4" />
+                </button>
+
+                <!-- Etapa 5 -> 7: DIVGP aprova para publicação (Aprovada) -->
+                <button 
+                  v-if="row.grade_id && ['Aguardando_DIVGP', 'Em_Analise_DIVGP'].includes(row.grade_status) && authStore.isAdmin" 
+                  @click="aprovarSingleGrade(row.grade_id)" 
+                  class="p-1 text-amber-600 hover:bg-amber-50 rounded transition-colors inline-flex cursor-pointer"
+                  title="Aprovar Escala (Aprovada para publicação — Status: Aprovada)"
                 >
                   <CheckCircleIcon class="h-4 w-4" />
                 </button>
 
-                <!-- Ação 3: Chefe da Unidade (ou Admin) - Devolver para o Chefe do Posto corrigir -->
+                <!-- Etapa 7 -> 8: Publicar Escala (Publicada - Escala disponibilizada para consulta) -->
                 <button 
-                  v-if="row.grade_id && (row.grade_status === 'Enviada_Superior' || row.grade_status === 'Enviada') && (isTopLevelForSelectedUnit || authStore.isAdmin)" 
-                  @click="devolverSingleGrade(row.grade_id)" 
-                  class="p-1 text-amber-600 hover:bg-amber-50 rounded transition-colors inline-flex cursor-pointer"
-                  title="Devolver para Correção do Supervisor do Posto"
+                  v-if="row.grade_id && row.grade_status !== 'Publicada' && authStore.isAdmin" 
+                  @click="publishSingleGrade(row.grade_id)" 
+                  class="p-1 text-emerald-600 hover:bg-emerald-50 rounded transition-colors inline-flex cursor-pointer"
+                  title="Publicar Escala (Escala disponibilizada para consulta — Status: Publicada)"
+                >
+                  <CheckCircleIcon class="h-4 w-4" />
+                </button>
+
+                <!-- Etapa -> 6: Devolver para correção (Chefia da Unidade ou DIVGP) -->
+                <button 
+                  v-if="row.grade_id && ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao', 'Em_Revisao', 'Aguardando_DIVGP', 'Em_Analise_DIVGP', 'Aprovada'].includes(row.grade_status) && (isTopLevelForSelectedUnit || authStore.isAdmin)" 
+                  @click="openDevolverModal(row)" 
+                  class="p-1 text-rose-600 hover:bg-rose-50 rounded transition-colors inline-flex cursor-pointer"
+                  title="Devolver para correção (Necessita ajuste — Status: Devolvida para correção)"
                 >
                   <ArrowUturnLeftIcon class="h-4 w-4" />
+                </button>
+
+                <!-- Botão Histórico de Movimentações da Escala -->
+                <button 
+                  v-if="row.grade_id" 
+                  @click="openHistoricoGradeModal(row)" 
+                  class="p-1 text-slate-600 hover:bg-slate-100 rounded transition-colors inline-flex cursor-pointer"
+                  title="Ver Histórico de Movimentações (Quem enviou, revisou, aprovou ou devolveu)"
+                >
+                  <ClockIcon class="h-4 w-4" />
                 </button>
 
                 <!-- Admin Unlock / Reabrir button -->
@@ -656,7 +862,7 @@
                   v-if="row.grade_id && row.grade_status === 'Publicada' && authStore.isAdmin" 
                   @click="reabrirGrade(row.grade_id)" 
                   class="p-1 text-amber-600 hover:bg-amber-50 rounded transition-colors inline-flex cursor-pointer"
-                  title="Reabrir Escala (Retornar para Rascunho / Desbloquear)"
+                  title="Reabrir Escala (Retornar para Em elaboração / Desbloquear)"
                 >
                   <LockOpenIcon class="h-4 w-4" />
                 </button>
@@ -717,6 +923,10 @@
           <div class="flex items-center gap-1.5">
             <span class="inline-block w-5 py-0.5 rounded text-[10px] font-bold text-center bg-rose-100 text-rose-700">FE</span>
             <span>Férias</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block px-1 py-0.5 rounded text-[9px] font-bold text-center bg-cyan-100 text-cyan-800 border border-cyan-300">ABONO</span>
+            <span>Abono (CH do Dia)</span>
           </div>
           <div class="flex items-center gap-1.5">
             <span class="inline-flex items-center justify-center w-5 py-0.5 rounded text-[9px] font-bold bg-teal-50 text-teal-700 border border-dashed border-teal-400">M</span>
@@ -938,6 +1148,10 @@
           <div class="flex items-center gap-1.5">
             <span class="inline-block w-5 py-0.5 rounded text-[10px] font-bold text-center bg-rose-100 text-rose-700">FE</span>
             <span>Férias</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block px-1 py-0.5 rounded text-[9px] font-bold text-center bg-cyan-100 text-cyan-800 border border-cyan-300">ABONO</span>
+            <span>Abono (CH do Dia)</span>
           </div>
           <div class="flex items-center gap-1.5">
             <span class="inline-flex items-center justify-center w-5 py-0.5 rounded text-[9px] font-bold bg-teal-50 text-teal-700 border border-dashed border-teal-400">EXT</span>
@@ -1219,25 +1433,48 @@
           <!-- Status da Escala (Comum aos dois modos) -->
           <div class="form-group mb-0">
             <label class="form-label flex items-center justify-between">
-              <span>Status da Escala</span>
-              <span class="text-[10px] text-emerald-700 font-semibold">DIVGP.</span>
+              <span>Status da Escala (Fluxo de Aprovação)</span>
+              <span class="text-[10px] text-emerald-700 font-semibold">Controle de Etapas</span>
             </label>
             <select 
               v-model="criarForm.status" 
               :disabled="isGradeBloqueada"
               class="form-control"
             >
-              <option value="Rascunho">⚪ Em Elaboração</option>
-              <option value="Enviada">🔵 Enviada (Aguardando chefia)</option>
-              <option value="Aprovada">🟡 Aprovada (Validada)</option>
-              <option value="Publicada">🟢 Publicada (Visível para DIVGP)</option>
+              <option value="Rascunho">⚪ Em elaboração — Escala sendo preenchida pelo supervisor</option>
+              <option value="Enviada_Superior">🔵 Aguardando revisão — Enviada à chefia da unidade</option>
+              <option value="Em_Revisao">🟣 Em revisão — Chefia da unidade está revisando</option>
+              <option value="Aguardando_DIVGP">🔷 Aguardando DIVGP — Lote encaminhado à DIVGP</option>
+              <option value="Em_Analise_DIVGP">💠 Em análise DIVGP — DIVGP está analisando</option>
+              <option value="Devolvida">🟠 Devolvida para correção — Necessita ajuste</option>
+              <option value="Aprovada">🟡 Aprovada — Aprovada para publicação</option>
+              <option value="Publicada">🟢 Publicada — Escala disponibilizada para consulta</option>
             </select>
             <p class="text-[10px] text-gray-500 mt-1">
-              * Ao cadastrar, a escala é salva inicialmente como <b class="text-gray-700">"Em Elaboração"</b> e só fica disponível para a DIVGP quando homologada como <b class="text-emerald-700">"Publicada"</b>.
+              * Fluxo formalizado: <b class="text-gray-700">Em elaboração</b> → <b class="text-blue-700">Aguardando revisão</b> → <b class="text-purple-700">Em revisão</b> → <b class="text-indigo-700">Aguardando DIVGP</b> → <b class="text-cyan-700">Em análise DIVGP</b> → <b class="text-amber-700">Aprovada</b> → <b class="text-emerald-700">Publicada</b> (ou <b class="text-rose-700">Devolvida para correção</b>).
             </p>
           </div>
 
           <!-- Multi-unit notice if collaborator is linked to 2+ units -->
+          <div 
+            v-if="periodosFeriasMesCriar.length > 0" 
+            class="p-3.5 bg-rose-50 rounded-xl border border-rose-200 text-xs text-rose-900 flex items-start gap-2.5 shadow-xs"
+          >
+            <span class="text-lg leading-none mt-0.5">🏖️</span>
+            <div>
+              <p class="font-bold text-rose-950">
+                Período de Férias Vigente no Mês (Bloqueio de Inclusão de Escala):
+              </p>
+              <p class="mt-0.5 text-rose-800">
+                O colaborador possui férias cadastradas em:
+                <span class="font-bold">
+                  {{ periodosFeriasMesCriar.map((p: any) => `${formatDateBR(p.data_inicio)} a ${formatDateBR(p.data_fim)}`).join(' · ') }}
+                </span>.
+                Os dias compreendidos neste período estão preenchidos automaticamente com <b class="font-mono bg-rose-100 px-1 py-0.2 rounded border border-rose-300">FE</b> e bloqueados para inclusão de outra escala.
+              </p>
+            </div>
+          </div>
+
           <div 
             v-if="selectedFuncionarioObj && selectedFuncionarioObj.lotacoes && selectedFuncionarioObj.lotacoes.length > 1" 
             class="p-3.5 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5 shadow-xs"
@@ -1459,6 +1696,7 @@
                   </optgroup>
                   <!-- Legendas de Folgas / Afastamentos -->
                   <optgroup label="Folgas e Afastamentos">
+                    <option v-if="!sortedEscalas.some(e => (e.sigla || '').toUpperCase() === 'ABONO')" value="ABONO">ABONO - Abono (Carga Horária do Dia)</option>
                     <option value="A">A - Afastamento</option>
                     <option value="F">F - Folga</option>
                     <option value="FE">FE - Férias</option>
@@ -1948,6 +2186,1024 @@
       </div>
     </div>
 
+    <!-- ================================================================ -->
+    <!-- MODAL 4: PAINEL DE CONFERÊNCIA DA UNIDADE & CONTROLE DE LOTE 5.3 -->
+    <!-- ================================================================ -->
+    <div 
+      v-if="showLoteModal" 
+      class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      @click.self="showLoteModal = false"
+    >
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl border border-gray-200 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
+        <!-- Header -->
+        <div class="bg-paper-sidebar text-white px-6 py-4 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="p-2 bg-white/10 rounded-xl">
+              <ArrowUpCircleIcon class="h-6 w-6 text-amber-300" />
+            </div>
+            <div>
+              <h3 class="font-bold text-base">
+                {{
+                  loteModalTipo === 'CONFERENCIA'
+                    ? 'Painel de Conferência da Unidade · Diagnóstico Pré-Envio'
+                    : (loteModalTipo === 'REVISAO'
+                        ? 'Painel de Conferência da Unidade · Enviar Lote para Revisão da Chefia'
+                        : (loteModalTipo === 'DIVGP'
+                            ? 'Painel de Conferência da Unidade · Encaminhar Lote à DIVGP'
+                            : 'Painel de Conferência da Unidade · Publicar Lote da Unidade'))
+                }}
+              </h3>
+              <p class="text-xs text-blue-200">
+                Unidade: <b>{{ getUnidadeNomeDisplay() }}</b> · Competência: <b>{{ mesesNomes[selectedMes - 1] }} / {{ selectedAno }}</b>
+              </p>
+            </div>
+          </div>
+          <button @click="showLoteModal = false" class="text-gray-300 hover:text-white p-1 rounded-lg hover:bg-white/10 cursor-pointer">
+            <XMarkIcon class="h-5 w-5" />
+          </button>
+        </div>
+
+        <!-- Body -->
+        <div class="p-6 space-y-5 max-h-[78vh] overflow-y-auto">
+          <div v-if="loadingResumoLote" class="py-12 text-center text-gray-500">
+            <div class="w-8 h-8 border-4 border-paper-primary border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+            <span>Consolidando o Painel de Conferência da Unidade e validando inconsistências...</span>
+          </div>
+
+          <template v-else-if="resumoLoteData">
+            <!-- Erro de execução se houver -->
+            <div v-if="loteError" class="p-3.5 bg-rose-50 border border-rose-300 text-rose-800 rounded-xl text-xs font-medium flex items-start gap-2">
+              <span class="text-base">⚠️</span>
+              <span>{{ loteError }}</span>
+            </div>
+
+            <!-- 5.3 Painel de Conferência da Unidade — 7 Indicadores Obrigatórios -->
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <h4 class="text-xs font-bold uppercase text-paper-sidebar tracking-wider">
+                  📋 Indicadores de Conferência da Unidade (Pré-Envio Chefia / DIVGP)
+                </h4>
+                <span 
+                  class="px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                  :class="resumoLoteData.lote_completo ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : (resumoLoteData.total_pendencias_impeditivas > 0 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-100 text-amber-800 border border-amber-300')"
+                >
+                  {{ resumoLoteData.lote_completo ? '✓ Lote 100% Conferido' : (resumoLoteData.total_pendencias_impeditivas > 0 ? '🚫 Possui Pendências Impeditivas' : '⚠️ Possui Alertas / Escalas Pendentes') }}
+                </span>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+                <!-- 1. Total de Colaboradores -->
+                <div class="p-3 rounded-xl border border-gray-200 bg-gray-50">
+                  <p class="text-[10px] font-bold uppercase text-gray-500 leading-tight">1. Total de Colaboradores</p>
+                  <p class="text-xl font-black text-gray-900 mt-1">{{ resumoLoteData.total_colaboradores }}</p>
+                  <p class="text-[10px] text-gray-500">Lotados na unidade</p>
+                </div>
+
+                <!-- 2. Quantidade de Escalas Preenchidas -->
+                <div class="p-3 rounded-xl border border-emerald-200 bg-emerald-50/50">
+                  <p class="text-[10px] font-bold uppercase text-emerald-800 leading-tight">2. Escalas Preenchidas</p>
+                  <p class="text-xl font-black text-emerald-900 mt-1">{{ resumoLoteData.total_escalas_preenchidas ?? (resumoLoteData.total_colaboradores - resumoLoteData.total_sem_escala) }}</p>
+                  <p class="text-[10px] text-emerald-700">{{ resumoLoteData.total_prontas_envio }} prontas · {{ resumoLoteData.total_publicadas }} pub.</p>
+                </div>
+
+                <!-- 3. Escalas Pendentes -->
+                <div class="p-3 rounded-xl border" :class="(resumoLoteData.total_escalas_pendentes ?? resumoLoteData.total_sem_escala) > 0 ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-gray-50'">
+                  <p class="text-[10px] font-bold uppercase leading-tight" :class="(resumoLoteData.total_escalas_pendentes ?? resumoLoteData.total_sem_escala) > 0 ? 'text-amber-800' : 'text-gray-500'">3. Escalas Pendentes</p>
+                  <p class="text-xl font-black mt-1" :class="(resumoLoteData.total_escalas_pendentes ?? resumoLoteData.total_sem_escala) > 0 ? 'text-amber-900' : 'text-gray-700'">
+                    {{ resumoLoteData.total_escalas_pendentes ?? resumoLoteData.total_sem_escala }}
+                  </p>
+                  <p class="text-[10px]" :class="(resumoLoteData.total_escalas_pendentes ?? resumoLoteData.total_sem_escala) > 0 ? 'text-amber-700' : 'text-gray-500'">Sem escala / turnos</p>
+                </div>
+
+                <!-- 4. Colaboradores com Férias -->
+                <div class="p-3 rounded-xl border border-blue-200 bg-blue-50/50">
+                  <p class="text-[10px] font-bold uppercase text-blue-800 leading-tight">4. Colab. com Férias</p>
+                  <p class="text-xl font-black text-blue-900 mt-1">{{ resumoLoteData.total_colaboradores_ferias ?? 0 }}</p>
+                  <p class="text-[10px] text-blue-700">Bloqueio FE ativo</p>
+                </div>
+
+                <!-- 5. Colaboradores com Divergência de Carga Horária -->
+                <div class="p-3 rounded-xl border" :class="(resumoLoteData.total_todas_divergencias_ch ?? resumoLoteData.total_divergentes_ch) > 0 ? 'border-orange-300 bg-orange-50' : 'border-gray-200 bg-gray-50'">
+                  <p class="text-[10px] font-bold uppercase leading-tight" :class="(resumoLoteData.total_todas_divergencias_ch ?? resumoLoteData.total_divergentes_ch) > 0 ? 'text-orange-800' : 'text-gray-500'">5. Divergência de CH</p>
+                  <p class="text-xl font-black mt-1" :class="(resumoLoteData.total_todas_divergencias_ch ?? resumoLoteData.total_divergentes_ch) > 0 ? 'text-orange-900' : 'text-gray-700'">
+                    {{ resumoLoteData.total_todas_divergencias_ch ?? resumoLoteData.total_divergentes_ch }}
+                  </p>
+                  <p class="text-[10px]" :class="resumoLoteData.total_divergentes_ch > 0 ? 'text-rose-700 font-semibold' : 'text-gray-500'">
+                    {{ resumoLoteData.total_divergentes_ch }} sem justif.
+                  </p>
+                </div>
+
+                <!-- 6. Pendências de Revisão -->
+                <div class="p-3 rounded-xl border" :class="(resumoLoteData.total_pendencias_revisao ?? 0) > 0 ? 'border-purple-300 bg-purple-50/60' : 'border-gray-200 bg-gray-50'">
+                  <p class="text-[10px] font-bold uppercase leading-tight" :class="(resumoLoteData.total_pendencias_revisao ?? 0) > 0 ? 'text-purple-800' : 'text-gray-500'">6. Pend. de Revisão</p>
+                  <p class="text-xl font-black mt-1" :class="(resumoLoteData.total_pendencias_revisao ?? 0) > 0 ? 'text-purple-900' : 'text-gray-700'">
+                    {{ resumoLoteData.total_pendencias_revisao ?? 0 }}
+                  </p>
+                  <p class="text-[10px] text-purple-700">{{ resumoLoteData.total_devolvidas }} devolvida(s)</p>
+                </div>
+
+                <!-- 7. Pendências Impeditivas -->
+                <div class="p-3 rounded-xl border" :class="(resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'border-rose-300 bg-rose-50' : 'border-emerald-200 bg-emerald-50/40'">
+                  <p class="text-[10px] font-bold uppercase leading-tight" :class="(resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'text-rose-800' : 'text-emerald-800'">7. Pend. Impeditivas</p>
+                  <p class="text-xl font-black mt-1" :class="(resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'text-rose-900' : 'text-emerald-900'">
+                    {{ resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch }}
+                  </p>
+                  <p class="text-[10px]" :class="(resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'text-rose-700 font-semibold' : 'text-emerald-700'">
+                    {{ (resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'Bloqueiam envio' : 'Nenhum bloqueio' }}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Seção A: Pendências Impeditivas & Divergências de Carga Horária (Com Detalhamento 5.2) -->
+            <div v-if="(resumoLoteData.pendencias_impeditivas && resumoLoteData.pendencias_impeditivas.length > 0) || resumoLoteData.divergentes_ch.length > 0" class="p-4 rounded-xl bg-rose-50 border border-rose-300 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2 text-rose-900 font-bold text-xs">
+                  <span>🚫 Pendências Impeditivas ({{ (resumoLoteData.pendencias_impeditivas && resumoLoteData.pendencias_impeditivas.length) || resumoLoteData.divergentes_ch.length }}):</span>
+                </div>
+                <span class="text-[10.5px] font-bold px-2 py-0.5 rounded bg-rose-200/80 text-rose-900">Impede o envio sem correção ou justificativa</span>
+              </div>
+              <p class="text-xs text-rose-700">
+                Corrija os turnos na grade ou registre uma justificativa no campo "Observações" da escala de cada colaborador abaixo:
+              </p>
+              <div class="overflow-x-auto border border-rose-200 rounded-lg bg-white">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-rose-100/80 text-rose-950 font-bold text-[10.5px] uppercase">
+                    <tr>
+                      <th class="px-3 py-2">Colaborador</th>
+                      <th class="px-3 py-2">Cargo</th>
+                      <th class="px-3 py-2">Detalhamento da Divergência / Regra</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-rose-100">
+                    <tr v-for="(item, idx) in (resumoLoteData.pendencias_impeditivas && resumoLoteData.pendencias_impeditivas.length > 0 ? resumoLoteData.pendencias_impeditivas : resumoLoteData.divergentes_ch)" :key="idx">
+                      <td class="px-3 py-2 font-bold text-gray-900">{{ item.nome }} <span class="text-gray-500 font-normal">({{ item.matricula }})</span></td>
+                      <td class="px-3 py-2 text-gray-700">{{ item.cargo }}</td>
+                      <td class="px-3 py-2 text-rose-900">
+                        <div class="font-semibold">{{ item.motivo }}</div>
+                        <div v-if="item.detalhamento" class="text-[11px] text-gray-600 mt-0.5">{{ item.detalhamento }}</div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Seção B: Detalhamento Completo de Divergências de Carga Horária (Incluindo Justificadas - 5.2) -->
+            <div v-if="resumoLoteData.todas_divergencias_ch && resumoLoteData.todas_divergencias_ch.length > 0" class="p-4 rounded-xl bg-orange-50/70 border border-orange-200 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-orange-950">
+                  ⚖️ Detalhamento de Divergências de Carga Horária Planejada × Contratual ({{ resumoLoteData.todas_divergencias_ch.length }})
+                </span>
+                <span class="text-[11px] text-orange-800">5.2 Apresentação detalhada de carga horária</span>
+              </div>
+              <div class="overflow-x-auto border border-orange-200 rounded-lg bg-white max-h-44">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-orange-100/70 text-orange-950 font-bold text-[10.5px] uppercase">
+                    <tr>
+                      <th class="px-3 py-1.5">Colaborador</th>
+                      <th class="px-3 py-1.5 text-center">Planejada / Contratual</th>
+                      <th class="px-3 py-1.5">Detalhamento</th>
+                      <th class="px-3 py-1.5 text-center">Situação</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-orange-100">
+                    <tr v-for="div in resumoLoteData.todas_divergencias_ch" :key="div.funcionario_id">
+                      <td class="px-3 py-1.5 font-semibold text-gray-900">{{ div.nome }} <span class="text-gray-500 font-normal">({{ div.matricula }})</span></td>
+                      <td class="px-3 py-1.5 text-center font-mono font-bold">{{ div.horas_planejadas }}h / {{ div.horas_contratuais }}h</td>
+                      <td class="px-3 py-1.5 text-[11px] text-gray-700">{{ div.detalhamento || div.motivo }}</td>
+                      <td class="px-3 py-1.5 text-center">
+                        <span 
+                          class="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                          :class="div.impeditiva ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-blue-100 text-blue-800 border border-blue-300'"
+                        >
+                          {{ div.impeditiva ? '🚫 Impeditiva' : '✓ Justificada' }}
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Seção C: Escalas Pendentes / Incompletas (5.2 Alerta antes do envio) -->
+            <div v-if="resumoLoteData.sem_escala.length > 0 || (resumoLoteData.escalas_incompletas && resumoLoteData.escalas_incompletas.length > 0)" class="p-4 rounded-xl bg-amber-50 border border-amber-300 space-y-2.5">
+              <div v-if="resumoLoteData.sem_escala.length > 0" class="space-y-1.5">
+                <div class="flex items-center gap-2 text-amber-900 font-bold text-xs">
+                  <span>⚠️ Escalas Pendentes — {{ resumoLoteData.sem_escala.length }} colaborador(es) sem escala preenchida na unidade:</span>
+                </div>
+                <ul class="text-xs text-amber-900 space-y-1 max-h-32 overflow-y-auto pl-4 list-disc">
+                  <li v-for="s in resumoLoteData.sem_escala" :key="s.funcionario_id">
+                    <b>{{ s.nome }}</b> (SIAPE: {{ s.matricula }} · {{ s.cargo }}) — <i>{{ s.motivo }}</i>
+                  </li>
+                </ul>
+              </div>
+
+              <div v-if="resumoLoteData.escalas_incompletas && resumoLoteData.escalas_incompletas.length > 0" class="space-y-1.5 pt-2 border-t border-amber-200/80">
+                <div class="flex items-center gap-2 text-amber-900 font-bold text-xs">
+                  <span>📅 Alerta de Escalas com Dias em Branco ({{ resumoLoteData.escalas_incompletas.length }}):</span>
+                </div>
+                <ul class="text-xs text-amber-900 space-y-1 max-h-28 overflow-y-auto pl-4 list-disc">
+                  <li v-for="inc in resumoLoteData.escalas_incompletas" :key="inc.funcionario_id">
+                    <b>{{ inc.nome }}</b> ({{ inc.matricula }} · {{ inc.cargo }}) — <i>{{ inc.motivo }}</i>
+                  </li>
+                </ul>
+              </div>
+
+              <label v-if="loteModalTipo !== 'CONFERENCIA' && resumoLoteData.sem_escala.length > 0" class="flex items-start gap-2 pt-2 border-t border-amber-200 text-xs font-semibold text-amber-950 cursor-pointer select-none">
+                <input 
+                  type="checkbox" 
+                  v-model="loteForcarIncompleto" 
+                  class="mt-0.5 rounded text-amber-600 focus:ring-amber-500 h-4 w-4 border-amber-400 cursor-pointer"
+                />
+                <span>
+                  Estou ciente de que o lote possui escalas pendentes e desejo realizar o envio parcial das <b>{{ resumoLoteData.total_prontas_envio }}</b> escala(s) preenchida(s) mediante justificativa abaixo.
+                </span>
+              </label>
+            </div>
+
+            <!-- Seção D: Colaboradores com Férias e Pendências de Revisão (Lado a Lado) -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <!-- Colaboradores com Férias no Mês -->
+              <div class="p-3.5 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-blue-950">🏖️ Colaboradores com Férias ({{ resumoLoteData.total_colaboradores_ferias ?? 0 }})</span>
+                  <span class="text-[10px] text-blue-700 font-semibold">Bloqueio automático FE</span>
+                </div>
+                <div v-if="!resumoLoteData.colaboradores_ferias || resumoLoteData.colaboradores_ferias.length === 0" class="text-xs text-gray-500 italic">
+                  Nenhum colaborador da unidade com férias vigentes neste mês.
+                </div>
+                <ul v-else class="text-xs text-blue-950 space-y-1 max-h-28 overflow-y-auto pl-4 list-disc">
+                  <li v-for="cf in resumoLoteData.colaboradores_ferias" :key="cf.funcionario_id">
+                    <b>{{ cf.nome }}</b> ({{ cf.matricula }}) — <span class="font-mono text-[11px]">{{ cf.periodos }}</span>
+                  </li>
+                </ul>
+              </div>
+
+              <!-- Pendências de Revisão -->
+              <div class="p-3.5 rounded-xl border border-purple-200 bg-purple-50/40 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-purple-950">🔎 Pendências de Revisão ({{ resumoLoteData.total_pendencias_revisao ?? 0 }})</span>
+                  <span class="text-[10px] text-purple-700 font-semibold">Etapas anteriores à DIVGP</span>
+                </div>
+                <div v-if="!resumoLoteData.pendencias_revisao || resumoLoteData.pendencias_revisao.length === 0" class="text-xs text-gray-500 italic">
+                  Nenhuma escala pendente de revisão interna na unidade.
+                </div>
+                <ul v-else class="text-xs text-purple-950 space-y-1 max-h-28 overflow-y-auto pl-4 list-disc">
+                  <li v-for="pr in resumoLoteData.pendencias_revisao" :key="pr.funcionario_id">
+                    <b>{{ pr.nome }}</b> ({{ pr.matricula }}) — <span class="text-purple-800 font-medium">{{ pr.etapa }}</span>
+                    <span v-if="pr.justificativa_devolucao" class="text-rose-700 block text-[10.5px]">↳ Motivo: {{ pr.justificativa_devolucao }}</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Lote 100% Completo -->
+            <div v-if="resumoLoteData.lote_completo" class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2 font-medium">
+              <span class="text-base">✅</span>
+              <span>
+                <b>Conjunto de escalas completo e conferido!</b> Todos os {{ resumoLoteData.total_colaboradores }} colaboradores da unidade possuem escala válida e sem pendências impeditivas.
+              </span>
+            </div>
+
+            <!-- Observação / Justificativa do Envio do Lote (quando em modo de envio) -->
+            <div v-if="loteModalTipo !== 'CONFERENCIA'" class="space-y-1.5">
+              <label class="block text-xs font-bold uppercase text-paper-sidebar">
+                Observação / Justificativa do Envio do Lote
+                <span v-if="resumoLoteData.sem_escala.length > 0" class="text-rose-600">* (Obrigatória para lote incompleto)</span>
+              </label>
+              <textarea 
+                v-model="loteJustificativa" 
+                rows="2"
+                placeholder="Informe observações sobre o envio deste lote (obrigatório caso existam colaboradores sem escala no lote)..."
+                class="form-control text-xs w-full"
+              ></textarea>
+            </div>
+
+            <!-- Identificação do Registro de Envio -->
+            <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <b>Responsável pela conferência/ação:</b> <span class="font-mono text-slate-900 font-bold">{{ authStore.user?.username || 'usuário autenticado' }}</span>
+              </div>
+              <div>
+                <b>Rastreabilidade:</b> Data/hora e histórico de movimentações são registrados automaticamente.
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- Footer -->
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2 flex-wrap">
+            <!-- Atalhos rápidos quando aberto no modo Painel de Conferência -->
+            <template v-if="loteModalTipo === 'CONFERENCIA' && resumoLoteData">
+              <button
+                v-if="!isTopLevelForSelectedUnit || authStore.isAdmin"
+                type="button"
+                @click="loteModalTipo = 'REVISAO'"
+                class="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <ArrowUpCircleIcon class="h-4 w-4" />
+                <span>Prosseguir: Enviar Lote p/ Revisão</span>
+              </button>
+              <button
+                v-if="isTopLevelForSelectedUnit || authStore.isAdmin"
+                type="button"
+                @click="loteModalTipo = 'DIVGP'"
+                class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <ArrowUpCircleIcon class="h-4 w-4" />
+                <span>Prosseguir: Encaminhar Lote à DIVGP</span>
+              </button>
+              <button
+                v-if="authStore.isAdmin"
+                type="button"
+                @click="loteModalTipo = 'PUBLICAR'"
+                class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <MegaphoneIcon class="h-4 w-4" />
+                <span>Prosseguir: Publicar Unidade</span>
+              </button>
+            </template>
+          </div>
+          <div class="flex items-center gap-3 ml-auto">
+            <button 
+              type="button" 
+              @click="showLoteModal = false" 
+              class="px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-200 rounded-lg transition-colors cursor-pointer"
+            >
+              {{ loteModalTipo === 'CONFERENCIA' ? 'Fechar Painel' : 'Cancelar' }}
+            </button>
+            <button 
+              v-if="loteModalTipo !== 'CONFERENCIA'"
+              type="button" 
+              @click="confirmarEnvioLote" 
+              :disabled="enviandoLote || !resumoLoteData || resumoLoteData.total_prontas_envio === 0 || (resumoLoteData.total_divergentes_ch > 0 && !(loteModalTipo !== 'REVISAO' && authStore.isAdmin)) || (resumoLoteData.total_sem_escala > 0 && (!loteForcarIncompleto || loteJustificativa.trim().length < 3))"
+              class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+            >
+              <ArrowUpCircleIcon class="h-4 w-4" />
+              <span>
+                {{ enviandoLote ? 'Processando Lote...' : `Confirmar Envio de ${resumoLoteData?.total_prontas_envio || 0} Escala(s)` }}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 5: DEVOLUÇÃO PARA CORREÇÃO           -->
+    <!-- ========================================== -->
+    <div 
+      v-if="showDevolverModal" 
+      class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+      @click.self="showDevolverModal = false"
+    >
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg border border-gray-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div class="bg-rose-700 text-white px-6 py-4 flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <ArrowUturnLeftIcon class="h-5 w-5 text-rose-200" />
+            <div>
+              <h3 class="font-bold text-base">Devolver Escala para Correção</h3>
+              <p class="text-xs text-rose-100" v-if="devolverTargetRow">
+                {{ devolverTargetRow.nome }} (SIAPE: {{ devolverTargetRow.matricula }})
+              </p>
+            </div>
+          </div>
+          <button @click="showDevolverModal = false" class="text-rose-200 hover:text-white p-1 rounded-lg cursor-pointer">
+            <XMarkIcon class="h-5 w-5" />
+          </button>
+        </div>
+
+        <div class="p-6 space-y-4">
+          <div v-if="devolverError" class="p-3 bg-rose-50 border border-rose-300 text-rose-800 rounded-xl text-xs font-semibold">
+            ⚠️ {{ devolverError }}
+          </div>
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold uppercase text-gray-700">
+              Justificativa de Devolução <span class="text-rose-600">*</span>
+            </label>
+            <textarea 
+              v-model="devolverMotivoInput" 
+              rows="4"
+              placeholder="Descreva o motivo da devolução e os ajustes necessários na escala..."
+              class="form-control text-xs w-full"
+            ></textarea>
+            <p class="text-[11px] text-gray-500">
+              A escala mudará para o status <b>🟠 Devolvida para correção</b> e a justificativa ficará registrada no histórico de movimentações.
+            </p>
+          </div>
+        </div>
+
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end gap-3">
+          <button 
+            type="button" 
+            @click="showDevolverModal = false" 
+            class="px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-200 rounded-lg cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button 
+            type="button" 
+            @click="confirmarDevolucaoGrade" 
+            :disabled="devolvendoGrade || devolverMotivoInput.trim().length < 3"
+            class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
+          >
+            {{ devolvendoGrade ? 'Devolvendo...' : 'Confirmar Devolução para Correção' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 6: HISTÓRICO DE MOVIMENTAÇÕES        -->
+    <!-- ========================================== -->
+    <div 
+      v-if="showHistoricoModal" 
+      class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      @click.self="showHistoricoModal = false"
+    >
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl border border-gray-200 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
+        <!-- Header -->
+        <div class="bg-paper-sidebar text-white px-6 py-4 flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <ClockIcon class="h-6 w-6 text-amber-300" />
+            <div>
+              <h3 class="font-bold text-base">{{ historicoModalTitulo }}</h3>
+              <p class="text-xs text-blue-200">{{ historicoModalSubtitulo }}</p>
+            </div>
+          </div>
+          <button @click="showHistoricoModal = false" class="text-gray-300 hover:text-white p-1 rounded-lg cursor-pointer">
+            <XMarkIcon class="h-5 w-5" />
+          </button>
+        </div>
+
+        <!-- Resumo de Rastreabilidade da Escala (quando individual) -->
+        <div v-if="historicoTargetRow" class="px-6 py-3 bg-slate-50 border-b border-gray-200 grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+          <div class="p-2 bg-white rounded-lg border border-gray-200">
+            <span class="text-[10px] font-bold uppercase text-blue-700 block">📤 Enviado por</span>
+            <span class="font-bold text-gray-900">{{ historicoTargetRow.enviado_por || '-' }}</span>
+            <span v-if="historicoTargetRow.data_envio" class="block text-[10px] text-gray-500">{{ formatDateTimeBR(historicoTargetRow.data_envio) }}</span>
+          </div>
+          <div class="p-2 bg-white rounded-lg border border-gray-200">
+            <span class="text-[10px] font-bold uppercase text-purple-700 block">👁 Revisado por</span>
+            <span class="font-bold text-gray-900">{{ historicoTargetRow.revisado_por || '-' }}</span>
+            <span v-if="historicoTargetRow.data_revisao" class="block text-[10px] text-gray-500">{{ formatDateTimeBR(historicoTargetRow.data_revisao) }}</span>
+          </div>
+          <div class="p-2 bg-white rounded-lg border border-gray-200">
+            <span class="text-[10px] font-bold uppercase text-emerald-700 block">✅ Aprovado / Publicado</span>
+            <span class="font-bold text-gray-900">{{ historicoTargetRow.aprovado_por || historicoTargetRow.publicado_por || '-' }}</span>
+            <span v-if="historicoTargetRow.data_aprovacao || historicoTargetRow.data_publicacao" class="block text-[10px] text-gray-500">
+              {{ formatDateTimeBR(historicoTargetRow.data_aprovacao || historicoTargetRow.data_publicacao) }}
+            </span>
+          </div>
+          <div class="p-2 bg-white rounded-lg border border-gray-200">
+            <span class="text-[10px] font-bold uppercase text-rose-700 block">↩ Última Devolução</span>
+            <span class="font-bold text-gray-900">{{ historicoTargetRow.devolvido_por || '-' }}</span>
+            <span v-if="historicoTargetRow.data_devolucao" class="block text-[10px] text-gray-500">{{ formatDateTimeBR(historicoTargetRow.data_devolucao) }}</span>
+          </div>
+        </div>
+
+        <!-- Body -->
+        <div class="p-6 max-h-[65vh] overflow-y-auto">
+          <div v-if="loadingHistorico" class="py-12 text-center text-gray-500">
+            <div class="w-8 h-8 border-4 border-paper-primary border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+            <span>Carregando histórico de movimentações...</span>
+          </div>
+
+          <div v-else-if="historicoLista.length === 0" class="py-10 text-center text-gray-500 text-xs">
+            Nenhuma movimentação registrada até o momento para esta seleção.
+          </div>
+
+          <div v-else class="space-y-3">
+            <div 
+              v-for="item in historicoLista" 
+              :key="item.id"
+              class="p-3.5 rounded-xl border border-gray-200 bg-white hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+            >
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-300 font-mono">
+                    {{ item.acao }}
+                  </span>
+                  <span v-if="item.funcionario_nome" class="text-xs font-bold text-paper-sidebar">
+                    {{ item.funcionario_nome }} <span class="text-gray-400 font-mono text-[10px]">({{ item.funcionario_matricula }})</span>
+                  </span>
+                  <span class="text-[11px] text-gray-500">
+                    <template v-if="item.status_anterior">
+                      {{ getStatusDisplayLabel(item.status_anterior) }} →
+                    </template>
+                    <b>{{ getStatusDisplayLabel(item.status_novo) }}</b>
+                  </span>
+                </div>
+                <p v-if="item.justificativa" class="text-xs text-gray-700 bg-amber-50/60 border border-amber-200/80 px-2.5 py-1 rounded-lg">
+                  💬 {{ item.justificativa }}
+                </p>
+              </div>
+              <div class="text-right shrink-0 text-[11px] text-gray-500">
+                <div class="font-bold text-gray-800">👤 {{ item.usuario }}</div>
+                <div class="font-mono text-[10px]">{{ formatDateTimeBR(item.data_hora) }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end">
+          <button 
+            type="button" 
+            @click="showHistoricoModal = false" 
+            class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODAL 7: HISTÓRICO DE VERSÕES PUBLICADAS DA UNIDADE        -->
+    <!-- ========================================================== -->
+    <div 
+      v-if="showVersoesPublicadasModal" 
+      class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      @click.self="showVersoesPublicadasModal = false"
+    >
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl border border-gray-200 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
+        <!-- Header -->
+        <div class="bg-paper-sidebar text-white px-6 py-4 flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <CheckCircleIcon class="h-6 w-6 text-emerald-300" />
+            <div>
+              <h3 class="font-bold text-base">
+                Histórico de Versões Publicadas · {{ getUnidadeNomeDisplay() }}
+              </h3>
+              <p class="text-xs text-blue-200">
+                Período: {{ mesesNomes[selectedMes - 1] }} / {{ selectedAno }} · Preservação integral de versões anteriores após republicação
+              </p>
+            </div>
+          </div>
+          <button @click="showVersoesPublicadasModal = false" class="text-gray-300 hover:text-white p-1 rounded-lg cursor-pointer">
+            <XMarkIcon class="h-5 w-5" />
+          </button>
+        </div>
+
+        <!-- Body -->
+        <div class="p-6 max-h-[75vh] overflow-y-auto space-y-4">
+          <div v-if="loadingVersoesPublicadas" class="py-12 text-center text-gray-500 text-xs">
+            Carregando histórico de versões publicadas da unidade...
+          </div>
+
+          <div v-else-if="versoesPublicadasUnidade.length === 0" class="py-10 text-center text-gray-500 text-xs">
+            Nenhuma versão publicada registrada para esta unidade até o momento.
+          </div>
+
+          <template v-else>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div 
+                v-for="(v, vIdx) in versoesPublicadasUnidade" 
+                :key="v.id"
+                @click="selectedVersaoPublicadaDetalhe = v"
+                class="p-3.5 rounded-xl border transition-all cursor-pointer"
+                :class="selectedVersaoPublicadaDetalhe?.id === v.id ? 'bg-emerald-50/70 border-emerald-400 ring-2 ring-emerald-300' : 'bg-white border-gray-200 hover:bg-gray-50'"
+              >
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-black" :class="vIdx === 0 ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-slate-200 text-slate-800'">
+                    Versão v{{ v.versao }} {{ vIdx === 0 ? '(Versão Atual)' : '(Versão Anterior Preservada)' }}
+                  </span>
+                  <span v-if="v.is_republicacao" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                    🔄 Republicação
+                  </span>
+                </div>
+                <div class="text-xs text-gray-700 mt-1.5">
+                  📅 <b>{{ formatDateTimeBR(v.data_publicacao) }}</b> · Publicado por <b>{{ v.publicado_por }}</b>
+                </div>
+                <div class="text-[11px] text-gray-500 mt-0.5">
+                  {{ v.total_escalas_publicadas }} de {{ v.total_colaboradores_unidade }} escala(s) publicada(s)
+                </div>
+                <div v-if="v.motivo_republicacao" class="text-[11px] text-emerald-950 bg-white/90 px-2 py-1 rounded border border-emerald-200 mt-1.5">
+                  💬 {{ v.motivo_republicacao }}
+                </div>
+              </div>
+            </div>
+
+            <!-- Tabela com o Snapshot Preservado da Versão Selecionada -->
+            <div v-if="selectedVersaoPublicadaDetalhe" class="border border-gray-200 rounded-xl overflow-hidden mt-3">
+              <div class="bg-slate-100 px-4 py-2.5 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="font-bold text-slate-900">
+                  📋 Escalas Preservadas na Versão v{{ selectedVersaoPublicadaDetalhe.versao }} ({{ selectedVersaoPublicadaDetalhe.uorg_nome }})
+                </span>
+                <span class="text-[11px] text-slate-600 font-mono">
+                  Data de Publicação: {{ formatDateTimeBR(selectedVersaoPublicadaDetalhe.data_publicacao) }}
+                </span>
+              </div>
+              <div class="overflow-x-auto max-h-80">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-gray-50 text-gray-700 uppercase font-bold text-[10.5px] border-b border-gray-200">
+                    <tr>
+                      <th class="px-3 py-2">Colaborador (SIAPE)</th>
+                      <th class="px-3 py-2">Cargo / Posto</th>
+                      <th class="px-3 py-2 text-center">Carga Horária</th>
+                      <th class="px-3 py-2">Dias Alocados na Versão v{{ selectedVersaoPublicadaDetalhe.versao }}</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100">
+                    <tr v-for="esc in selectedVersaoPublicadaDetalhe.escalas" :key="esc.funcionario_id" class="hover:bg-gray-50">
+                      <td class="px-3 py-2">
+                        <div class="font-bold text-gray-900">{{ esc.nome }}</div>
+                        <div class="text-[10px] text-gray-500 font-mono">SIAPE: {{ esc.matricula }}</div>
+                      </td>
+                      <td class="px-3 py-2 text-[11px] text-gray-600">
+                        <div>{{ esc.cargo }}</div>
+                        <div class="text-[10px] text-gray-400">Posto: {{ esc.posto_nome }}</div>
+                      </td>
+                      <td class="px-3 py-2 text-center font-mono font-bold text-[11px]">
+                        {{ esc.total_horas_escaladas }}h / {{ esc.carga_horaria_mensal_teto }}h
+                      </td>
+                      <td class="px-3 py-2">
+                        <div class="flex flex-wrap gap-1">
+                          <span 
+                            v-for="d in esc.dias" 
+                            :key="d.dia"
+                            class="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300"
+                          >
+                            D{{ d.dia }}:{{ d.sigla || (d.is_ferias ? 'FE' : '-') }}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- Footer -->
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end">
+          <button 
+            type="button" 
+            @click="showVersoesPublicadasModal = false" 
+            class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL 8: CENTRAL DE FÉRIAS (FONTE ÚNICA, IMPORTAÇÃO CONTROLADA E DIVGP)   -->
+    <!-- ========================================================================= -->
+    <div 
+      v-if="showCentralFeriasModal" 
+      class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      @click.self="showCentralFeriasModal = false"
+    >
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl border border-gray-200 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
+        <!-- Header -->
+        <div class="bg-paper-sidebar text-white px-6 py-4 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="p-2 bg-amber-400/20 rounded-xl border border-amber-300/30">
+              <SunIcon class="h-6 w-6 text-amber-300" />
+            </div>
+            <div>
+              <h3 class="font-bold text-base">
+                Integração e Gerenciamento de Férias · Fonte Única Oficial (DIVGP)
+              </h3>
+              <p class="text-xs text-blue-200">
+                Competência: {{ mesesNomes[selectedMes - 1] }} / {{ selectedAno }} · Sincronização automática com a tela de elaboração das escalas
+              </p>
+            </div>
+          </div>
+          <button @click="showCentralFeriasModal = false" class="text-gray-300 hover:text-white p-1 rounded-lg cursor-pointer">
+            <XMarkIcon class="h-5 w-5" />
+          </button>
+        </div>
+
+        <!-- Tabs da Central de Férias -->
+        <div class="bg-slate-50 border-b border-gray-200 px-6 pt-3 flex items-center justify-between flex-wrap gap-2">
+          <div class="flex items-center gap-4">
+            <button
+              type="button"
+              @click="centralFeriasTab = 'fonte_unica'"
+              class="pb-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer"
+              :class="centralFeriasTab === 'fonte_unica' ? 'border-paper-primary text-paper-primary' : 'border-transparent text-gray-500 hover:text-gray-800'"
+            >
+              🏖️ Fonte Única de Férias ({{ feriasConsolidadoLista.length }})
+            </button>
+            <button
+              v-if="authStore.isAdmin"
+              type="button"
+              @click="centralFeriasTab = 'importacao'"
+              class="pb-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer"
+              :class="centralFeriasTab === 'importacao' ? 'border-amber-600 text-amber-700' : 'border-transparent text-gray-500 hover:text-gray-800'"
+            >
+              📥 Processo Controlado de Importação (CSV / Planilha RH)
+            </button>
+          </div>
+
+          <button
+            v-if="authStore.isAdmin"
+            type="button"
+            @click="executarRessincronizacaoFeriasEscalas"
+            :disabled="sincronizandoFerias"
+            class="mb-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+            title="Refletir e atualizar automaticamente todos os períodos de férias cadastrados nas escalas do mês"
+          >
+            {{ sincronizandoFerias ? 'Sincronizando...' : '🔄 Sincronizar Férias com Escalas do Mês' }}
+          </button>
+        </div>
+
+        <!-- Body -->
+        <div class="p-6 max-h-[75vh] overflow-y-auto space-y-5">
+          <!-- ABA 1: FONTE ÚNICA DE FÉRIAS & CADASTRO DIVGP -->
+          <template v-if="centralFeriasTab === 'fonte_unica'">
+            <!-- Governança e Responsabilidade Oficial -->
+            <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <b>📌 Fonte Única e Origem Oficial dos Dados:</b> Os períodos de férias são gerenciados exclusivamente pela <b>DIVGP</b> (via cadastro direto ou importação controlada de planilha do RH/SIGEPE) e refletem automaticamente a sigla <b>FE</b> bloqueada na elaboração da escala.
+              </div>
+              <span v-if="!authStore.isAdmin" class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold border border-amber-300">
+                Modo Visualização (Edição restrita à DIVGP)
+              </span>
+            </div>
+
+            <!-- Formulário de Cadastro / Alteração de Férias (Exclusivo DIVGP) -->
+            <div v-if="authStore.isAdmin" class="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-xs font-bold uppercase text-paper-sidebar">
+                  {{ centralFeriasEditId ? '✏️ Alterar / Corrigir Período de Férias (Atualiza a Escala Automaticamente)' : '➕ Cadastrar Novo Período de Férias na Fonte Única (DIVGP)' }}
+                </h4>
+                <button
+                  v-if="centralFeriasEditId"
+                  type="button"
+                  @click="cancelarEdicaoCentralFerias"
+                  class="text-xs text-gray-500 hover:text-gray-800 underline cursor-pointer"
+                >
+                  Cancelar edição
+                </button>
+              </div>
+
+              <div v-if="centralFeriasError" class="p-2.5 bg-rose-50 border border-rose-300 text-rose-800 rounded-lg text-xs font-semibold">
+                ⚠️ {{ centralFeriasError }}
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+                <div class="sm:col-span-2">
+                  <label class="block text-[11px] font-bold uppercase text-gray-600 mb-1">Colaborador *</label>
+                  <select
+                    v-model="centralFeriasForm.funcionario_id"
+                    :disabled="!!centralFeriasEditId"
+                    class="form-control text-xs w-full"
+                  >
+                    <option :value="0">Selecione o colaborador...</option>
+                    <option v-for="f in funcionariosOrdenadosCentralFerias" :key="f.id" :value="f.id">
+                      {{ f.matricula }} - {{ f.nome }}
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold uppercase text-gray-600 mb-1">Data Inicial *</label>
+                  <input v-model="centralFeriasForm.data_inicio" type="date" class="form-control text-xs w-full" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold uppercase text-gray-600 mb-1">Data Final *</label>
+                  <input v-model="centralFeriasForm.data_fim" type="date" class="form-control text-xs w-full" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold uppercase text-gray-600 mb-1">Origem Oficial</label>
+                  <select v-model="centralFeriasForm.origem_dados" class="form-control text-xs w-full">
+                    <option value="CADASTRO_DIVGP">Cadastro DIVGP</option>
+                    <option value="IMPORTACAO_PLANILHA">Importação Planilha RH</option>
+                    <option value="INTEGRACAO_RH">Sistema de Origem (SIGEPE/RH)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                <input
+                  v-model="centralFeriasForm.observacao"
+                  type="text"
+                  placeholder="Observação / Motivo da inclusão ou alteração de datas (opcional)..."
+                  class="form-control text-xs flex-1"
+                />
+                <button
+                  type="button"
+                  @click="salvarFeriasCentral"
+                  :disabled="salvandoCentralFerias"
+                  class="px-4 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0"
+                >
+                  {{ salvandoCentralFerias ? 'Salvando e Sincronizando Escala...' : (centralFeriasEditId ? 'Salvar Correção & Atualizar Escala' : 'Registrar Férias & Atualizar Escala') }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Filtros da Lista Consolidada -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2 flex-1 min-w-[220px]">
+                <input
+                  v-model="centralFeriasSearch"
+                  @input="carregarFeriasConsolidado"
+                  type="text"
+                  placeholder="Filtrar férias por nome ou SIAPE..."
+                  class="form-control text-xs w-full max-w-xs"
+                />
+                <label class="inline-flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer select-none">
+                  <input type="checkbox" v-model="centralFeriasApenasMesAtual" @change="carregarFeriasConsolidado" class="rounded text-paper-primary" />
+                  <span>Apenas {{ mesesNomes[selectedMes - 1] }}/{{ selectedAno }}</span>
+                </label>
+              </div>
+              <span class="text-xs text-gray-500 font-semibold">
+                Total listado: <b>{{ feriasConsolidadoLista.length }}</b> registro(s)
+              </span>
+            </div>
+
+            <!-- Tabela Consolidada da Fonte Única de Férias -->
+            <div class="border border-gray-200 rounded-xl overflow-hidden">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-gray-50 text-gray-700 uppercase font-bold text-[10.5px] border-b border-gray-200">
+                  <tr>
+                    <th class="px-3 py-2.5">Colaborador (SIAPE)</th>
+                    <th class="px-3 py-2.5">Unidade / Posto</th>
+                    <th class="px-3 py-2.5">Período de Férias</th>
+                    <th class="px-3 py-2.5 text-center">Origem Oficial & Responsável</th>
+                    <th class="px-3 py-2.5 text-center">Reflexo na Escala</th>
+                    <th v-if="authStore.isAdmin" class="px-3 py-2.5 text-center">Ações DIVGP</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                  <tr v-if="loadingCentralFerias">
+                    <td :colspan="authStore.isAdmin ? 6 : 5" class="py-10 text-center text-gray-500">
+                      Carregando Fonte Única de Férias...
+                    </td>
+                  </tr>
+                  <tr v-else-if="feriasConsolidadoLista.length === 0">
+                    <td :colspan="authStore.isAdmin ? 6 : 5" class="py-10 text-center text-gray-500">
+                      Nenhum período de férias encontrado para os filtros selecionados.
+                    </td>
+                  </tr>
+                  <tr v-else v-for="fer in feriasConsolidadoLista" :key="fer.id" class="hover:bg-slate-50">
+                    <td class="px-3 py-2.5">
+                      <div class="font-bold text-gray-900">{{ fer.nome }}</div>
+                      <div class="text-[10px] text-gray-500 font-mono">SIAPE: {{ fer.matricula }} · {{ fer.cargo }}</div>
+                    </td>
+                    <td class="px-3 py-2.5 text-[11px] text-gray-700">
+                      <div class="font-semibold">{{ fer.uorg_nome }}</div>
+                      <div class="text-[10px] text-gray-500">Posto: {{ fer.posto_nome }}</div>
+                    </td>
+                    <td class="px-3 py-2.5 font-mono text-xs font-bold text-rose-800">
+                      {{ formatDateBR(fer.data_inicio) }} a {{ formatDateBR(fer.data_fim) }}
+                      <span class="block text-[10px] font-sans font-normal text-gray-500">({{ fer.dias_total }} dias)</span>
+                    </td>
+                    <td class="px-3 py-2.5 text-center">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                        {{ fer.origem_dados }}
+                      </span>
+                      <div class="text-[10px] text-gray-500 mt-0.5">
+                        Atu: <b>{{ fer.login || 'DIVGP' }}</b>
+                      </div>
+                    </td>
+                    <td class="px-3 py-2.5 text-center">
+                      <span
+                        class="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                        :class="fer.grade_sincronizada ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-amber-100 text-amber-900 border border-amber-300'"
+                      >
+                        {{ fer.grade_sincronizada ? '✓ Refletida na Escala (FE)' : '⚡ Sincronizável' }}
+                      </span>
+                    </td>
+                    <td v-if="authStore.isAdmin" class="px-3 py-2.5 text-center space-x-1 whitespace-nowrap">
+                      <button
+                        type="button"
+                        @click="iniciarEdicaoCentralFerias(fer)"
+                        class="p-1 text-paper-primary hover:bg-blue-50 rounded cursor-pointer"
+                        title="Alterar / Corrigir Datas das Férias"
+                      >
+                        <PencilSquareIcon class="h-4 w-4 inline" />
+                      </button>
+                      <button
+                        type="button"
+                        @click="excluirFeriasCentral(fer)"
+                        class="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                        title="Excluir Período de Férias"
+                      >
+                        <TrashIcon class="h-4 w-4 inline" />
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+
+          <!-- ABA 2: PROCESSO CONTROLADO DE IMPORTAÇÃO DE FÉRIAS (DIVGP) -->
+          <template v-else>
+            <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+              <p class="font-bold">📥 Processo Controlado de Importação de Férias (Sistema de Origem / Planilha RH)</p>
+              <p>
+                Informe ou cole abaixo os registros exportados do sistema oficial de RH/SIGEPE (ou selecione um arquivo <code>.csv</code> / <code>.txt</code>) no formato:
+                <code class="bg-white px-1.5 py-0.5 rounded border border-amber-300 font-mono">MATRICULA;DATA_INICIO;DATA_FIM;OBSERVACAO</code>
+                (aceita separador <code>;</code>, <code>,</code> ou tabulação e datas em <code>DD/MM/AAAA</code> ou <code>AAAA-MM-DD</code>).
+              </p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold uppercase text-gray-600 mb-1">Carregar Arquivo CSV / TSV (Opcional)</label>
+                <input
+                  type="file"
+                  accept=".csv,.tsv,.txt"
+                  @change="onArquivoImportacaoFeriasChange"
+                  class="form-control text-xs w-full"
+                />
+              </div>
+              <div>
+                <label class="block text-xs font-bold uppercase text-gray-600 mb-1">Identificação do Lote / Origem</label>
+                <input
+                  v-model="importacaoFeriasLoteNome"
+                  type="text"
+                  placeholder="Ex: SIGEPE-FERIAS-2026-11"
+                  class="form-control text-xs w-full"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase text-gray-600 mb-1">
+                Linhas para Importação (Matrícula;Data_Início;Data_Fim;Observação)
+              </label>
+              <textarea
+                v-model="importacaoFeriasTexto"
+                rows="5"
+                placeholder="Exemplo:&#10;1234567;01/12/2026;15/12/2026;1ª Parcela Férias SIGEPE&#10;2345678;10/12/2026;24/12/2026;Férias Regulamentares"
+                class="form-control text-xs font-mono w-full"
+              ></textarea>
+            </div>
+
+            <div class="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                @click="executarImportacaoFerias(true)"
+                :disabled="processandoImportacaoFerias || !importacaoFeriasTexto.trim()"
+                class="px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                1. Pré-Validar Lote
+              </button>
+              <button
+                type="button"
+                @click="executarImportacaoFerias(false)"
+                :disabled="processandoImportacaoFerias || !importacaoFeriasTexto.trim()"
+                class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                2. Confirmar Importação & Atualizar Escalas
+              </button>
+            </div>
+
+            <!-- Resultado da Pré-Validação ou Importação -->
+            <div v-if="resultadoImportacaoFerias" class="p-4 rounded-xl border border-gray-200 bg-gray-50 space-y-3 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-bold text-gray-900">
+                  {{ resultadoImportacaoFerias.apenas_validar ? '🔎 Resultado da Pré-Validação do Lote' : '✅ Importação Controlada Concluída' }}
+                  ({{ resultadoImportacaoFerias.lote_importacao }})
+                </span>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold">
+                    Válidos: {{ resultadoImportacaoFerias.total_validos }}
+                  </span>
+                  <span v-if="!resultadoImportacaoFerias.apenas_validar" class="px-2 py-0.5 rounded bg-blue-100 text-blue-900 font-bold">
+                    Inseridos: {{ resultadoImportacaoFerias.inseridos }} · Atualizados: {{ resultadoImportacaoFerias.atualizados }}
+                  </span>
+                  <span v-if="resultadoImportacaoFerias.total_erros > 0" class="px-2 py-0.5 rounded bg-rose-100 text-rose-900 font-bold">
+                    Inconsistências: {{ resultadoImportacaoFerias.total_erros }}
+                  </span>
+                </div>
+              </div>
+
+              <div v-if="resultadoImportacaoFerias.erros?.length > 0" class="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 space-y-1">
+                <p class="font-bold">Erros encontrados na validação:</p>
+                <ul class="list-disc pl-4 space-y-0.5">
+                  <li v-for="e in resultadoImportacaoFerias.erros" :key="e.linha">
+                    Linha {{ e.linha }} (Matrícula: {{ e.matricula }}): {{ e.erro }}
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- Footer -->
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end">
+          <button 
+            type="button" 
+            @click="showCentralFeriasModal = false" 
+            class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      </div>
+    </div>
+
   </div>
 </template>
 
@@ -1972,11 +3228,12 @@ import {
   ArrowUpCircleIcon,
   ArrowUturnLeftIcon,
   CalendarIcon,
-  TableCellsIcon
+  TableCellsIcon,
+  ClockIcon
 } from '@heroicons/vue/24/outline';
 
 import api from '../services/api';
-import gradeService, { ColaboradorGradeRow, GradeIndicators } from '../services/gradeService';
+import gradeService, { ColaboradorGradeRow, GradeIndicators, ResumoLoteUnidade, GradeMovimentacaoItem, UnidadePublicacaoVersaoItem, FeriasConsolidadoItem } from '../services/gradeService';
 import gerenciaService, { UserScopeResponse } from '../services/gerenciaService';
 import { useAuthStore } from '../stores/auth';
 import { useSearchFilterState } from '../composables/useSearchFilterState';
@@ -2027,7 +3284,8 @@ const matrixData = ref<ColaboradorGradeRow[]>([]);
 const indicators = reactive<GradeIndicators>({
   total_colaboradores: 0,
   total_ferias: 0,
-  total_multiplas_lotacoes: 0
+  total_multiplas_lotacoes: 0,
+  total_inconsistencias: 0
 });
 
 // Ordenação da grade: 'cargo_escala' (Cargo -> Cód. Escala -> Turnos dos dias -> Nome), 'cargo', 'escala', 'dias_alocados', 'nome', 'horas' ou dia específico (ex: 'dia_10')
@@ -2316,11 +3574,28 @@ const sortedCargos = computed(() => {
 });
 
 const sortedEscalas = computed(() => {
-  return [...escalas.value].sort((a, b) => (a.sigla || a.codigo || '').localeCompare(b.sigla || b.codigo || '', 'pt-BR', { sensitivity: 'base' }));
+  const seenAbono = new Set<string>();
+  const filtered = escalas.value.filter(e => {
+    const s = (e.sigla || e.codigo || '').trim().toUpperCase();
+    if (s.startswith ? s.startsWith('AB') : s.indexOf('AB') === 0) {
+      if (s !== 'ABONO') return false;
+      if (seenAbono.has('ABONO')) return false;
+      seenAbono.add('ABONO');
+    }
+    return true;
+  });
+  return filtered.sort((a, b) => (a.sigla || a.codigo || '').localeCompare(b.sigla || b.codigo || '', 'pt-BR', { sensitivity: 'base' }));
 });
 
 const sortedLegendas = computed(() => {
-  return [...legendas.value].sort((a, b) => (a.sigla || '').localeCompare(b.sigla || '', 'pt-BR', { sensitivity: 'base' }));
+  const escalasSiglas = new Set(sortedEscalas.value.map(e => (e.sigla || '').trim().toUpperCase()));
+  const filtered = legendas.value.filter(l => {
+    const s = (l.sigla || '').trim().toUpperCase();
+    if (s.startsWith('AB') && s !== 'ABONO') return false;
+    if (s === 'ABONO' && escalasSiglas.has('ABONO')) return false;
+    return true;
+  });
+  return filtered.sort((a, b) => (a.sigla || '').localeCompare(b.sigla || '', 'pt-BR', { sensitivity: 'base' }));
 });
 
 // Conjuntos de IDs de Unidades e Postos que possuem funcionários efetivamente lotados
@@ -2553,11 +3828,18 @@ const activeFiltersList = computed(() => {
   // 4. Status da Escala
   if (selectedStatus.value && selectedStatus.value !== 'Todos') {
     const statusLabels: Record<string, string> = {
-      'DIVGP_PUBLICADAS': 'Apenas Publicadas (DIVGP Oficial)',
-      'Publicada': 'Publicada (DIVGP)',
-      'Enviada_Superior': 'Aguardando Chefia Superior',
-      'Devolvida': 'Devolvida para Ajuste',
-      'Rascunho': 'Em Elaboração',
+      'DIVGP_PUBLICADAS': 'Publicada (Disponibilizada para consulta)',
+      'Publicada': 'Publicada (Disponibilizada para consulta)',
+      'Aprovada': 'Aprovada (Aprovada para publicação)',
+      'Em_Analise_DIVGP': 'Em análise DIVGP (DIVGP está analisando)',
+      'Aguardando_DIVGP': 'Aguardando DIVGP (Lote encaminhado à DIVGP)',
+      'Em_Revisao': 'Em revisão (Chefia da unidade está revisando)',
+      'Enviada_Superior': 'Aguardando revisão (Enviada à chefia da unidade)',
+      'Aguardando_Revisao': 'Aguardando revisão (Enviada à chefia da unidade)',
+      'Devolvida': 'Devolvida para correção (Necessita ajuste)',
+      'Devolvida_Correcao': 'Devolvida para correção (Necessita ajuste)',
+      'Rascunho': 'Em elaboração (Escala sendo preenchida pelo supervisor)',
+      'Em_Elaboracao': 'Em elaboração (Escala sendo preenchida pelo supervisor)',
       'Pendente': 'Sem Escala Cadastrada'
     };
     list.push({ label: 'Status', value: statusLabels[selectedStatus.value] || selectedStatus.value, type: 'status' });
@@ -2571,6 +3853,45 @@ const activeFiltersList = computed(() => {
   return list;
 });
 
+// Helpers de Exibição dos 8 Status do Fluxo Formal de Aprovação
+const getStatusDisplayLabel = (status?: string | null): string => {
+  const s = (status || '').trim();
+  if (s === 'Publicada') return '🟢 Publicada';
+  if (s === 'Aprovada') return '🟡 Aprovada';
+  if (s === 'Em_Analise_DIVGP' || s === 'Em análise DIVGP') return '💠 Em análise DIVGP';
+  if (s === 'Aguardando_DIVGP' || s === 'Aguardando DIVGP') return '🔷 Aguardando DIVGP';
+  if (s === 'Em_Revisao' || s === 'Em revisão') return '🟣 Em revisão';
+  if (s === 'Enviada_Superior' || s === 'Enviada' || s === 'Aguardando_Revisao' || s === 'Aguardando revisão') return '🔵 Aguardando revisão';
+  if (s === 'Devolvida' || s === 'Devolvida_Correcao' || s === 'Devolvida para correção') return '🟠 Devolvida para correção';
+  if (s === 'Rascunho' || s === 'Em_Elaboracao' || s === 'Em elaboração') return '⚪ Em elaboração';
+  return '🔴 Sem Escala';
+};
+
+const getStatusDescricao = (status?: string | null): string => {
+  const s = (status || '').trim();
+  if (s === 'Publicada') return 'Publicada — Escala disponibilizada para consulta';
+  if (s === 'Aprovada') return 'Aprovada — Aprovada para publicação';
+  if (s === 'Em_Analise_DIVGP' || s === 'Em análise DIVGP') return 'Em análise DIVGP — DIVGP está analisando';
+  if (s === 'Aguardando_DIVGP' || s === 'Aguardando DIVGP') return 'Aguardando DIVGP — Lote encaminhado à DIVGP';
+  if (s === 'Em_Revisao' || s === 'Em revisão') return 'Em revisão — Chefia da unidade está revisando';
+  if (s === 'Enviada_Superior' || s === 'Enviada' || s === 'Aguardando_Revisao' || s === 'Aguardando revisão') return 'Aguardando revisão — Enviada à chefia da unidade';
+  if (s === 'Devolvida' || s === 'Devolvida_Correcao' || s === 'Devolvida para correção') return 'Devolvida para correção — Necessita ajuste';
+  if (s === 'Rascunho' || s === 'Em_Elaboracao' || s === 'Em elaboração') return 'Em elaboração — Escala sendo preenchida pelo supervisor';
+  return 'Sem escala cadastrada';
+};
+
+const getStatusBadgeClass = (status?: string | null): string => {
+  const s = (status || '').trim();
+  if (s === 'Publicada') return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+  if (s === 'Aprovada') return 'bg-amber-100 text-amber-800 border-amber-300';
+  if (s === 'Em_Analise_DIVGP' || s === 'Em análise DIVGP') return 'bg-cyan-100 text-cyan-900 border-cyan-300';
+  if (s === 'Aguardando_DIVGP' || s === 'Aguardando DIVGP') return 'bg-indigo-100 text-indigo-800 border-indigo-300';
+  if (s === 'Em_Revisao' || s === 'Em revisão') return 'bg-purple-100 text-purple-800 border-purple-300';
+  if (s === 'Enviada_Superior' || s === 'Enviada' || s === 'Aguardando_Revisao' || s === 'Aguardando revisão') return 'bg-blue-100 text-blue-800 border-blue-300';
+  if (s === 'Devolvida' || s === 'Devolvida_Correcao' || s === 'Devolvida para correção') return 'bg-rose-100 text-rose-800 border-rose-300';
+  return 'bg-gray-100 text-gray-700 border-gray-300';
+};
+
 // Cores dos badges de sigla
 const getSiglaBadgeClass = (sigla: string) => {
   const s = sigla.toUpperCase().trim();
@@ -2578,6 +3899,7 @@ const getSiglaBadgeClass = (sigla: string) => {
   if (s === 'T') return 'bg-amber-100 text-amber-800 border border-amber-200';
   if (s === 'N') return 'bg-purple-100 text-purple-800 border border-purple-200';
   if (s === 'D') return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+  if (s === 'ABONO' || s.startsWith('AB')) return 'bg-cyan-100 text-cyan-800 border border-cyan-300 font-bold';
   if (s === 'FE') return 'bg-rose-100 text-rose-800 border border-rose-200';
   if (s === 'FR' || s === 'FER') return 'bg-rose-100 text-rose-800 border border-rose-300 font-bold';
   if (s === 'F') return 'bg-gray-100 text-gray-700 border border-gray-200';
@@ -2608,6 +3930,11 @@ const getDiaTooltip = (diaItem: any): string => {
   }
 
   const sUpper = s.toUpperCase();
+
+  if (sUpper === 'ABONO' || sUpper.startsWith('AB')) {
+    const hInfo = diaItem.horas !== undefined && diaItem.horas > 0 ? ` (${diaItem.horas}h contabilizadas conforme jornada do dia)` : ' (Carga horária conforme jornada do dia do colaborador)';
+    return `ABONO - Abono ACT${hInfo}`;
+  }
 
   // 1. Procurar nas escalas cadastradas da instituição
   const esc = escalas.value.find(e => 
@@ -2903,6 +4230,15 @@ const fetchData = async () => {
       indicators.total_ferias = indRes.total_ferias;
       indicators.total_multiplas_lotacoes = indRes.total_multiplas_lotacoes;
     }
+    indicators.total_inconsistencias = matrixRes.filter(
+      r => r.grade_id && (r.ultrapassou_carga_horaria || (r.incompleta_carga_horaria && !r.tem_justificativa))
+    ).length;
+
+    if (selectedUnidadeId.value) {
+      fetchVersoesPublicadasUnidade();
+    } else {
+      versoesPublicadasUnidade.value = [];
+    }
   } catch (error) {
     console.error('Erro ao buscar dados da grade:', error);
   } finally {
@@ -2912,68 +4248,563 @@ const fetchData = async () => {
 };
 
 const enviarSuperiorSingleGrade = async (gradeId: number) => {
-  if (!confirm('Deseja aprovar e encaminhar esta escala para análise do Chefe da Unidade?')) return;
+  if (!confirm('Deseja enviar esta escala para revisão da chefia da unidade (Status: Aguardando revisão)?')) return;
   try {
     await gradeService.enviarSuperior(gradeId);
-    alert('Escala aprovada e enviada para o Chefe da Unidade com sucesso!');
+    showToast('Escala enviada para revisão da chefia da unidade com sucesso!');
     await fetchData();
   } catch (err: any) {
-    alert('Erro ao aprovar para a unidade: ' + (err.response?.data?.detail || err.message));
+    alert('Erro ao enviar para revisão: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
+// ==========================================
+// CONTROLE DE ENVIO POR LOTE, DEVOLUÇÃO E HISTÓRICO
+// ==========================================
+const showLoteModal = ref(false);
+const loteModalTipo = ref<'CONFERENCIA' | 'REVISAO' | 'DIVGP' | 'PUBLICAR'>('CONFERENCIA');
+const loadingResumoLote = ref(false);
+const enviandoLote = ref(false);
+const loteError = ref('');
+const loteForcarIncompleto = ref(false);
+const loteJustificativa = ref('');
+const resumoLoteData = ref<ResumoLoteUnidade | null>(null);
+
+const formatDateTimeBR = (isoStr?: string | null): string => {
+  if (!isoStr) return '';
+  try {
+    const dt = new Date(isoStr);
+    if (isNaN(dt.getTime())) return String(isoStr);
+    return dt.toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch {
+    return String(isoStr);
+  }
+};
+
+const getRastreabilidadeTooltip = (row: ColaboradorGradeRow): string => {
+  const parts: string[] = [getStatusDescricao(row.grade_status)];
+  if (row.enviado_por) {
+    parts.push(`Enviado por: ${row.enviado_por}${row.data_envio ? ' em ' + formatDateTimeBR(row.data_envio) : ''}`);
+  }
+  if (row.revisado_por) {
+    parts.push(`Revisado por: ${row.revisado_por}${row.data_revisao ? ' em ' + formatDateTimeBR(row.data_revisao) : ''}`);
+  }
+  if (row.aprovado_por) {
+    parts.push(`Aprovado por: ${row.aprovado_por}${row.data_aprovacao ? ' em ' + formatDateTimeBR(row.data_aprovacao) : ''}`);
+  }
+  if (row.publicado_por) {
+    parts.push(`Publicado por: ${row.publicado_por}${row.data_publicacao ? ' em ' + formatDateTimeBR(row.data_publicacao) : ''}`);
+  }
+  if (row.devolvido_por) {
+    parts.push(`Devolvido por: ${row.devolvido_por}${row.data_devolucao ? ' em ' + formatDateTimeBR(row.data_devolucao) : ''}`);
+  }
+  if (row.justificativa_devolucao) {
+    parts.push(`Justificativa Devolução: ${row.justificativa_devolucao}`);
+  } else if (row.observacao) {
+    parts.push(`Obs: ${row.observacao}`);
+  }
+  return parts.join(' · ');
+};
+
+const openControleLoteModal = async (tipo: 'CONFERENCIA' | 'REVISAO' | 'DIVGP' | 'PUBLICAR') => {
+  if (!selectedUnidadeId.value) {
+    alert('Selecione uma Unidade / UORG específica para abrir o Painel de Conferência da Unidade.');
+    return;
+  }
+  loteModalTipo.value = tipo;
+  loteError.value = '';
+  loteForcarIncompleto.value = false;
+  loteJustificativa.value = '';
+  resumoLoteData.value = null;
+  showLoteModal.value = true;
+  loadingResumoLote.value = true;
+  try {
+    resumoLoteData.value = await gradeService.getResumoLote(
+      Number(selectedUnidadeId.value),
+      Number(selectedMes.value),
+      Number(selectedAno.value)
+    );
+  } catch (err: any) {
+    loteError.value = err.response?.data?.detail || 'Erro ao carregar diagnóstico do lote da unidade.';
+  } finally {
+    loadingResumoLote.value = false;
+  }
+};
+
+const openPainelConferenciaUnidade = async () => {
+  await openControleLoteModal('CONFERENCIA');
+};
+
+const confirmarEnvioLote = async () => {
+  if (!selectedUnidadeId.value || !resumoLoteData.value) return;
+  loteError.value = '';
+  enviandoLote.value = true;
+  try {
+    const opts = {
+      forcar_envio_incompleto: loteForcarIncompleto.value,
+      justificativa_lote: loteJustificativa.value.trim() || undefined
+    };
+    let res: any;
+    if (loteModalTipo.value === 'REVISAO') {
+      res = await gradeService.enviarLoteSuperior(
+        Number(selectedUnidadeId.value),
+        Number(selectedMes.value),
+        Number(selectedAno.value),
+        opts
+      );
+    } else if (loteModalTipo.value === 'DIVGP') {
+      res = await gradeService.enviarLoteDivgp(
+        Number(selectedUnidadeId.value),
+        Number(selectedMes.value),
+        Number(selectedAno.value),
+        opts
+      );
+    } else {
+      res = await gradeService.publishAllInUnit(
+        Number(selectedUnidadeId.value),
+        Number(selectedMes.value),
+        Number(selectedAno.value),
+        opts
+      );
+    }
+    showLoteModal.value = false;
+    showToast(res.message || 'Lote processado com sucesso!');
+    await fetchData();
+  } catch (err: any) {
+    loteError.value = err.response?.data?.detail || err.message || 'Erro ao processar envio do lote.';
+  } finally {
+    enviandoLote.value = false;
   }
 };
 
 const enviarLoteSuperior = async () => {
-  if (!selectedUnidadeId.value) {
-    alert('Selecione uma UORG específica para aprovar todas as escalas.');
-    return;
-  }
-  const uNome = getUnidadeNomeDisplay();
-  if (!confirm(`Deseja aprovar e encaminhar todas as escalas do posto/UORG "${uNome}" (${mesesNomes[selectedMes.value - 1]}/${selectedAno.value}) para o Chefe da Unidade?`)) return;
+  await openControleLoteModal('REVISAO');
+};
+
+const iniciarRevisaoSingleGrade = async (gradeId: number) => {
   try {
-    const res = await gradeService.enviarLoteSuperior(Number(selectedUnidadeId.value), Number(selectedMes.value), Number(selectedAno.value));
-    alert(res.message || 'Escalas aprovadas para a Unidade com sucesso!');
+    await gradeService.iniciarRevisao(gradeId);
+    showToast('Status atualizado para: Em revisão (Chefia da unidade está revisando)');
     await fetchData();
   } catch (err: any) {
-    alert('Erro ao aprovar escalas para a unidade: ' + (err.response?.data?.detail || err.message));
+    alert('Erro ao iniciar revisão: ' + (err.response?.data?.detail || err.message));
   }
 };
 
-const devolverSingleGrade = async (gradeId: number) => {
-  const motivo = prompt('Informe o motivo/orientação de ajuste para devolver a escala ao Chefe do Posto:');
-  if (motivo === null) return;
+const enviarDivgpSingleGrade = async (gradeId: number) => {
+  if (!confirm('Deseja encaminhar esta escala revisada para a DIVGP (Status: Aguardando DIVGP)?')) return;
   try {
-    await gradeService.devolverGrade(gradeId, motivo || undefined);
-    alert('Escala devolvida para correção do Chefe do Posto com sucesso!');
+    await gradeService.enviarDivgp(gradeId);
+    showToast('Escala encaminhada à DIVGP com sucesso (Status: Aguardando DIVGP)!');
     await fetchData();
   } catch (err: any) {
-    alert('Erro ao devolver escala: ' + (err.response?.data?.detail || err.message));
+    alert('Erro ao encaminhar escala à DIVGP: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
+const enviarLoteDivgpUnidade = async () => {
+  await openControleLoteModal('DIVGP');
+};
+
+const iniciarAnaliseDivgpSingleGrade = async (gradeId: number) => {
+  try {
+    await gradeService.iniciarAnaliseDivgp(gradeId);
+    showToast('Status atualizado para: Em análise DIVGP');
+    await fetchData();
+  } catch (err: any) {
+    alert('Erro ao iniciar análise DIVGP: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
+const aprovarSingleGrade = async (gradeId: number) => {
+  if (!confirm('Deseja aprovar esta escala para publicação (Status: Aprovada)?')) return;
+  try {
+    await gradeService.aprovarGrade(gradeId);
+    showToast('Escala aprovada para publicação com sucesso!');
+    await fetchData();
+  } catch (err: any) {
+    alert('Erro ao aprovar escala: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
+// Modal de Devolução com Justificativa Obrigatória
+const showDevolverModal = ref(false);
+const devolverTargetRow = ref<ColaboradorGradeRow | null>(null);
+const devolverMotivoInput = ref('');
+const devolverError = ref('');
+const devolvendoGrade = ref(false);
+
+const openDevolverModal = (row: ColaboradorGradeRow) => {
+  devolverTargetRow.value = row;
+  devolverMotivoInput.value = '';
+  devolverError.value = '';
+  showDevolverModal.value = true;
+};
+
+const confirmarDevolucaoGrade = async () => {
+  if (!devolverTargetRow.value?.grade_id) return;
+  if (devolverMotivoInput.value.trim().length < 3) {
+    devolverError.value = 'Informe a justificativa de devolução (mínimo de 3 caracteres).';
+    return;
+  }
+  devolvendoGrade.value = true;
+  devolverError.value = '';
+  try {
+    await gradeService.devolverGrade(devolverTargetRow.value.grade_id, devolverMotivoInput.value.trim());
+    showDevolverModal.value = false;
+    showToast('Escala devolvida para correção com justificativa registrada!');
+    await fetchData();
+  } catch (err: any) {
+    devolverError.value = err.response?.data?.detail || err.message || 'Erro ao devolver escala.';
+  } finally {
+    devolvendoGrade.value = false;
+  }
+};
+
+// Modal de Histórico de Movimentações
+const showHistoricoModal = ref(false);
+const loadingHistorico = ref(false);
+const historicoLista = ref<GradeMovimentacaoItem[]>([]);
+const historicoModalTitulo = ref('Histórico de Movimentações');
+const historicoModalSubtitulo = ref('');
+const historicoTargetRow = ref<ColaboradorGradeRow | null>(null);
+
+const openHistoricoGradeModal = async (row: ColaboradorGradeRow) => {
+  if (!row.grade_id) return;
+  historicoTargetRow.value = row;
+  historicoModalTitulo.value = `Histórico de Movimentações · ${row.nome}`;
+  historicoModalSubtitulo.value = `SIAPE: ${row.matricula} · ${row.cargo} · ${mesesNomes[selectedMes.value - 1]}/${selectedAno.value}`;
+  historicoLista.value = [];
+  showHistoricoModal.value = true;
+  loadingHistorico.value = true;
+  try {
+    historicoLista.value = await gradeService.getHistoricoGrade(row.grade_id);
+  } catch (err) {
+    console.error('Erro ao buscar histórico da escala:', err);
+  } finally {
+    loadingHistorico.value = false;
+  }
+};
+
+const openHistoricoLoteModal = async () => {
+  if (!selectedUnidadeId.value) return;
+  historicoTargetRow.value = null;
+  historicoModalTitulo.value = `Histórico de Movimentações do Lote · ${getUnidadeNomeDisplay()}`;
+  historicoModalSubtitulo.value = `Período: ${mesesNomes[selectedMes.value - 1]} / ${selectedAno.value}`;
+  historicoLista.value = [];
+  showHistoricoModal.value = true;
+  loadingHistorico.value = true;
+  try {
+    historicoLista.value = await gradeService.getHistoricoLote(
+      Number(selectedUnidadeId.value),
+      Number(selectedMes.value),
+      Number(selectedAno.value)
+    );
+  } catch (err) {
+    console.error('Erro ao buscar histórico do lote da unidade:', err);
+  } finally {
+    loadingHistorico.value = false;
   }
 };
 
 const publishSingleGrade = async (gradeId: number) => {
-  if (!confirm('Deseja homologar e enviar esta escala para a DIVGP? Após aprovação final na DIVGP ela ficará publicada e não poderá ser alterada.')) return;
+  if (!confirm('Deseja publicar esta escala como oficial para consulta (Status: Publicada)? Após publicada ela ficará bloqueada para alterações pelo gestor local.')) return;
   try {
     await gradeService.publishGrade(gradeId);
-    alert('Escala enviada para a DIVGP / Homologada com sucesso!');
+    showToast('Escala publicada e disponibilizada para consulta com sucesso!');
     await fetchData();
   } catch (err: any) {
-    alert('Erro ao enviar escala para a DIVGP: ' + (err.response?.data?.detail || err.message));
+    alert('Erro ao publicar escala: ' + (err.response?.data?.detail || err.message));
   }
 };
 
 const publishAllUnidade = async () => {
+  await openControleLoteModal('PUBLICAR');
+};
+
+// ==========================================
+// VERSÕES PUBLICADAS E REPUBLICAÇÃO POR UNIDADE
+// ==========================================
+const versoesPublicadasUnidade = ref<UnidadePublicacaoVersaoItem[]>([]);
+const showVersoesPublicadasModal = ref(false);
+const loadingVersoesPublicadas = ref(false);
+const selectedVersaoPublicadaDetalhe = ref<UnidadePublicacaoVersaoItem | null>(null);
+
+const ultimaVersaoPublicadaUnidade = computed(() => {
+  return versoesPublicadasUnidade.value.length > 0 ? versoesPublicadasUnidade.value[0] : null;
+});
+
+const hasGradesPublicadasNaUnidade = computed(() => {
+  return matrixData.value.some(r => r.grade_status === 'Publicada');
+});
+
+const fetchVersoesPublicadasUnidade = async () => {
   if (!selectedUnidadeId.value) {
-    alert('Selecione uma Unidade específica para enviar todas as escalas.');
+    versoesPublicadasUnidade.value = [];
     return;
   }
-  const uNome = getUnidadeNomeDisplay();
-  if (!confirm(`Confirmar envio de todas as escalas dos postos da Unidade "${uNome}" para o mês ${mesesNomes[selectedMes.value - 1]}/${selectedAno.value} para a DIVGP?`)) return;
   try {
-    const res = await gradeService.publishAllInUnit(Number(selectedUnidadeId.value), Number(selectedMes.value), Number(selectedAno.value));
-    alert(res.message || 'Todas as escalas foram enviadas com sucesso para a DIVGP!');
+    const lista = await gradeService.getVersoesPublicadasUnidade(
+      Number(selectedUnidadeId.value),
+      Number(selectedMes.value),
+      Number(selectedAno.value)
+    );
+    versoesPublicadasUnidade.value = lista;
+    if (lista.length > 0) {
+      selectedVersaoPublicadaDetalhe.value = lista[0];
+    }
+  } catch (err) {
+    console.warn('Não foi possível carregar versões publicadas da unidade:', err);
+  }
+};
+
+const openVersoesPublicadasModal = async () => {
+  if (!selectedUnidadeId.value) return;
+  showVersoesPublicadasModal.value = true;
+  loadingVersoesPublicadas.value = true;
+  try {
+    await fetchVersoesPublicadasUnidade();
+  } finally {
+    loadingVersoesPublicadas.value = false;
+  }
+};
+
+const reabrirUnidadeAtualParaCorrecao = async () => {
+  if (!selectedUnidadeId.value) return;
+  const uNome = getUnidadeNomeDisplay();
+  const verAtual = ultimaVersaoPublicadaUnidade.value?.versao || 1;
+  const motivo = prompt(`Informe o motivo para reabrir a unidade "${uNome}" para correção (a versão publicada v${verAtual} permanecerá preservada no histórico):`);
+  if (motivo === null) return;
+  try {
+    const res = await gradeService.reabrirUnidadeParaCorrecao(
+      Number(selectedUnidadeId.value),
+      Number(selectedMes.value),
+      Number(selectedAno.value),
+      motivo.trim() || undefined
+    );
+    showToast(res.message || 'Unidade reaberta para correção com sucesso!');
     await fetchData();
   } catch (err: any) {
-    alert('Erro ao publicar escalas da unidade: ' + (err.response?.data?.detail || err.message));
+    alert('Erro ao reabrir unidade: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
+// ==========================================
+// CENTRAL DE FÉRIAS (FONTE ÚNICA, DIVGP E IMPORTAÇÃO CONTROLADA)
+// ==========================================
+const showCentralFeriasModal = ref(false);
+const centralFeriasTab = ref<'fonte_unica' | 'importacao'>('fonte_unica');
+const loadingCentralFerias = ref(false);
+const feriasConsolidadoLista = ref<FeriasConsolidadoItem[]>([]);
+const centralFeriasSearch = ref('');
+const centralFeriasApenasMesAtual = ref(true);
+const centralFeriasEditId = ref<number | null>(null);
+const centralFeriasError = ref('');
+const salvandoCentralFerias = ref(false);
+const sincronizandoFerias = ref(false);
+
+const centralFeriasForm = reactive({
+  funcionario_id: 0,
+  data_inicio: '',
+  data_fim: '',
+  origem_dados: 'CADASTRO_DIVGP',
+  observacao: ''
+});
+
+const funcionariosOrdenadosCentralFerias = computed(() => {
+  return [...todosFuncionarios.value].sort((a, b) =>
+    (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' })
+  );
+});
+
+const carregarFeriasConsolidado = async () => {
+  loadingCentralFerias.value = true;
+  try {
+    feriasConsolidadoLista.value = await gradeService.getFeriasConsolidado({
+      mes: centralFeriasApenasMesAtual.value ? selectedMes.value : undefined,
+      ano: centralFeriasApenasMesAtual.value ? selectedAno.value : undefined,
+      uorg_id: selectedUnidadeId.value,
+      search: centralFeriasSearch.value.trim() || undefined
+    });
+  } catch (err) {
+    console.error('Erro ao carregar Fonte Única de Férias:', err);
+  } finally {
+    loadingCentralFerias.value = false;
+  }
+};
+
+const openCentralFeriasModal = async (funcionarioIdPreselecionado?: number) => {
+  centralFeriasError.value = '';
+  centralFeriasEditId.value = null;
+  centralFeriasTab.value = 'fonte_unica';
+  if (funcionarioIdPreselecionado) {
+    centralFeriasForm.funcionario_id = Number(funcionarioIdPreselecionado);
+  } else {
+    centralFeriasForm.funcionario_id = 0;
+  }
+  const mStr = String(selectedMes.value).padStart(2, '0');
+  centralFeriasForm.data_inicio = `${selectedAno.value}-${mStr}-01`;
+  centralFeriasForm.data_fim = `${selectedAno.value}-${mStr}-15`;
+  centralFeriasForm.origem_dados = 'CADASTRO_DIVGP';
+  centralFeriasForm.observacao = '';
+  showCentralFeriasModal.value = true;
+  await carregarFeriasConsolidado();
+};
+
+const iniciarEdicaoCentralFerias = (fer: FeriasConsolidadoItem) => {
+  centralFeriasEditId.value = fer.id;
+  centralFeriasForm.funcionario_id = fer.funcionario_id;
+  centralFeriasForm.data_inicio = fer.data_inicio.substring(0, 10);
+  centralFeriasForm.data_fim = fer.data_fim.substring(0, 10);
+  centralFeriasForm.origem_dados = fer.origem_dados || 'CADASTRO_DIVGP';
+  centralFeriasForm.observacao = fer.observacao || '';
+  centralFeriasError.value = '';
+};
+
+const cancelarEdicaoCentralFerias = () => {
+  centralFeriasEditId.value = null;
+  centralFeriasForm.funcionario_id = 0;
+  centralFeriasForm.observacao = '';
+  centralFeriasError.value = '';
+};
+
+const salvarFeriasCentral = async () => {
+  centralFeriasError.value = '';
+  if (!centralFeriasForm.funcionario_id) {
+    centralFeriasError.value = 'Selecione o colaborador.';
+    return;
+  }
+  if (!centralFeriasForm.data_inicio || !centralFeriasForm.data_fim) {
+    centralFeriasError.value = 'Informe a data inicial e a data final das férias.';
+    return;
+  }
+  if (centralFeriasForm.data_inicio > centralFeriasForm.data_fim) {
+    centralFeriasError.value = 'A data inicial não pode ser maior que a data final.';
+    return;
+  }
+  salvandoCentralFerias.value = true;
+  try {
+    const payload = {
+      data_inicio: centralFeriasForm.data_inicio,
+      data_fim: centralFeriasForm.data_fim,
+      origem_dados: centralFeriasForm.origem_dados,
+      observacao: centralFeriasForm.observacao || undefined
+    };
+    if (centralFeriasEditId.value) {
+      await api.put(`/api/funcionarios/${centralFeriasForm.funcionario_id}/ferias/${centralFeriasEditId.value}`, payload);
+      showToast('Período de férias atualizado e refletido automaticamente na escala!');
+    } else {
+      await api.post(`/api/funcionarios/${centralFeriasForm.funcionario_id}/ferias`, payload);
+      showToast('Férias registradas na Fonte Única e sincronizadas automaticamente na escala!');
+    }
+    cancelarEdicaoCentralFerias();
+    await Promise.all([carregarFeriasConsolidado(), fetchAuxiliaryData(), fetchData()]);
+  } catch (err: any) {
+    centralFeriasError.value = err.response?.data?.detail || 'Erro ao salvar período de férias.';
+  } finally {
+    salvandoCentralFerias.value = false;
+  }
+};
+
+const excluirFeriasCentral = async (fer: FeriasConsolidadoItem) => {
+  if (!confirm(`Deseja remover o período de férias de ${fer.nome} (${formatDateBR(fer.data_inicio)} a ${formatDateBR(fer.data_fim)})? Os dias FE correspondentes serão liberados automaticamente na escala.`)) return;
+  try {
+    await api.delete(`/api/funcionarios/${fer.funcionario_id}/ferias/${fer.id}`);
+    showToast('Período de férias removido e escala atualizada automaticamente!');
+    await Promise.all([carregarFeriasConsolidado(), fetchAuxiliaryData(), fetchData()]);
+  } catch (err: any) {
+    alert('Erro ao remover férias: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
+const executarRessincronizacaoFeriasEscalas = async () => {
+  sincronizandoFerias.value = true;
+  try {
+    const res = await gradeService.ressincronizarFeriasEscalas({
+      mes: selectedMes.value,
+      ano: selectedAno.value,
+      uorg_id: selectedUnidadeId.value
+    });
+    showToast(res.message || 'Férias sincronizadas com as escalas!');
+    await Promise.all([carregarFeriasConsolidado(), fetchData()]);
+  } catch (err: any) {
+    alert('Erro ao sincronizar férias: ' + (err.response?.data?.detail || err.message));
+  } finally {
+    sincronizandoFerias.value = false;
+  }
+};
+
+// Importação Controlada em Lote (CSV / Planilha RH)
+const importacaoFeriasTexto = ref('');
+const importacaoFeriasLoteNome = ref('');
+const processandoImportacaoFerias = ref(false);
+const resultadoImportacaoFerias = ref<any>(null);
+
+const onArquivoImportacaoFeriasChange = (ev: Event) => {
+  const input = ev.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  if (!importacaoFeriasLoteNome.value) {
+    importacaoFeriasLoteNome.value = file.name;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    importacaoFeriasTexto.value = String(reader.result || '');
+  };
+  reader.readAsText(file, 'utf-8');
+};
+
+const parseTextoImportacaoFerias = (): Array<{ matricula: string; data_inicio: string; data_fim: string; observacao?: string }> => {
+  const linhas = importacaoFeriasTexto.value
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l.length > 0);
+  const items: Array<{ matricula: string; data_inicio: string; data_fim: string; observacao?: string }> = [];
+  for (const linha of linhas) {
+    const lower = linha.toLowerCase();
+    if (lower.startsWith('matricula') || lower.startsWith('matrícula') || lower.startsWith('siape')) continue;
+    const cols = linha.split(/[;\t,]/).map(c => c.trim());
+    if (cols.length >= 3) {
+      items.push({
+        matricula: cols[0],
+        data_inicio: cols[1],
+        data_fim: cols[2],
+        observacao: cols[3] || undefined
+      });
+    }
+  }
+  return items;
+};
+
+const executarImportacaoFerias = async (apenasValidar: boolean) => {
+  const registros = parseTextoImportacaoFerias();
+  if (registros.length === 0) {
+    alert('Nenhuma linha válida encontrada. Use o formato: MATRICULA;DATA_INICIO;DATA_FIM;OBSERVACAO');
+    return;
+  }
+  processandoImportacaoFerias.value = true;
+  try {
+    const res = await gradeService.importarFeriasControlado({
+      registros,
+      origem_dados: 'IMPORTACAO_PLANILHA',
+      lote_importacao: importacaoFeriasLoteNome.value.trim() || undefined,
+      apenas_validar: apenasValidar
+    });
+    resultadoImportacaoFerias.value = res;
+    if (!apenasValidar) {
+      showToast(`Importação concluída: ${res.inseridos} inserido(s) e ${res.atualizados} atualizado(s) com reflexo automático nas escalas!`);
+      await Promise.all([carregarFeriasConsolidado(), fetchAuxiliaryData(), fetchData()]);
+    }
+  } catch (err: any) {
+    alert('Erro na importação controlada de férias: ' + (err.response?.data?.detail || err.message));
+  } finally {
+    processandoImportacaoFerias.value = false;
   }
 };
 
@@ -3246,29 +5077,34 @@ const selectedFuncionarioObj = computed(() => {
 });
 
 const TURNOS_DIARISTA_MAP: Record<string, number> = {
-  M: 6, M6: 6, MANHA: 6, 'MANHÃ': 6, M4: 6, M9: 6, M11: 6, M12: 6, M14: 6, M15: 6, M16: 6, M17: 6, M20: 6,
-  T: 6, T6: 6, TARDE: 6, T4: 6, T7: 6, T11: 6, T12: 6, T13: 6, T15: 6, T16: 6, T17: 6, T19: 6, T20: 6,
-  M1: 4, M2: 4, M3: 4, M5: 4, M19: 4,
-  T1: 4, T2: 4, T3: 4, T5: 4, T9: 4,
-  M8: 8, M10: 8, T8: 8, T10: 8, D8: 8, ADM: 8, '8H': 8,
+  M8: 4, M10: 4, M26: 4, T10: 4, T11: 4, T25: 4, T26: 4, T27: 4, N11: 4,
+  M1: 4, M2: 4, M3: 4, M4: 4, M5: 4, M19: 4,
+  T1: 4, T2: 4, T3: 4, T4: 4, T5: 4, T9: 4,
+  '4H': 4, AFIN4: 4, FE4: 4,
+  P5H7I: 5, '5H': 5, FE5: 5, M13: 5, M18: 5, T14: 5,
+  M: 6, M6: 6, MANHA: 6, 'MANHÃ': 6, M9: 6, M11: 6, M12: 6, M14: 6, M15: 6, M17: 6, M20: 6,
+  T: 6, T6: 6, TARDE: 6, T7: 6, T12: 6, T13: 6, T15: 6, T16: 6, T17: 6, T18: 6, T19: 6, T20: 6, T28: 6,
+  TN2: 6, TN3: 6, TN4: 6, MT9: 6, MT10: 6,
+  '6H': 6, AFIN6: 6, FD6: 6, FD: 6, FE6: 6,
+  AFIN7: 7, '7H': 7, FE7: 7,
+  MT: 8, D8: 8, ADM: 8, '8H': 8, P8H13I: 8, P8H14I: 8, PM8H7: 8, PM8H8: 8,
   MT1: 8, MT2: 8, MT3: 8, MT4: 8, MT5: 8, MT6: 8, MT7: 8, MT8: 8, MT11: 8, MT12: 8, MT13: 8, MT16: 8,
   MT22: 8, MT23: 8, MT24: 8, MT25: 8, MT26: 8, MT27: 8, MT28: 8, MT29: 8, MT30: 8, MT47: 8, MT49: 8,
-  MT9: 6, MT10: 6,
-  MT14: 10, MT15: 10, MT17: 10, MT18: 10, MT19: 10, MT20: 10, MT21: 10,
-  M13: 5, M18: 5, T14: 5, T18: 5,
-  M7: 12,
-  AFIN6: 6, AFIN4: 4, AFIN8: 8,
-  FD6: 6, FD8: 8, FD: 6,
-  FE4: 4, FE5: 5, FE6: 6, FE7: 7, FE8: 8
+  AFIN8: 8, FD8: 8, FE8: 8
 };
 
 const TURNOS_PLANTONISTA_MAP: Record<string, number> = {
-  D: 12, SD: 12, DIA: 12, DIURNO: 12, P12D: 12, '12X36': 12, P12: 12,
+  PM10H7: 10, PM10H8: 10, '10H': 10, FE10: 10,
+  MT14: 10, MT15: 10, MT17: 10, MT18: 10, MT19: 10, MT20: 10, MT21: 10,
+  D: 12, SD: 12, DIA: 12, DIURNO: 12, P12D: 12, '12X36': 12, P12: 12, DA12: 12, M7: 12,
   D1: 12, D2: 12, D3: 12, D4: 12, D5: 12, D6: 12, D7: 12, D9: 12,
-  N: 12, SN: 12, NOITE: 12, NOTURNO: 12, P12N: 12,
+  N: 12, SN: 12, NOITE: 12, NOTURNO: 12, P12N: 12, '12H': 12,
   N1: 12, N2: 12, N3: 12, N4: 12, N5: 12, N6: 12, N7: 12, N8: 12, N9: 12,
-  FE10: 10, FE12: 12, FE12D: 12, FE12N: 12, FE16: 16, FE18: 18, FE20: 20, FE24: 24,
-  P24: 24, '24H': 24, DN1: 24, DN2: 24, DN3: 24, DN4: 24, DN5: 24, DN6: 24,
+  FE12: 12, FE12D: 12, FE12N: 12,
+  M16: 16, PMHD16: 16, '16H': 16, FE16: 16, DA16: 16,
+  PM18H7: 18, PM18H8: 18, '18H': 18, FE18: 18, DA18: 18,
+  PM20H7: 20, PM20H8: 20, '20H': 20, FE20: 20,
+  PM1: 24, P24: 24, '24H': 24, FE24: 24, DN: 24, DN1: 24, DN2: 24, DN3: 24, DN4: 24, DN5: 24, DN6: 24,
   SOB: 12, SOB12: 12, SOB24: 24
 };
 
@@ -3326,14 +5162,55 @@ const obterHorasDiaristaModal = (siglas: Array<string | null | undefined>, chSem
   return 0;
 };
 
+const obterHorasAbonoModal = (
+  siglas: Array<string | null | undefined>,
+  chSemanal: number,
+  horasDiarista: number,
+  escalaPadrao?: any
+): number => {
+  if (horasDiarista > 0) return horasDiarista;
+
+  const freqPlantao: Record<number, number> = {};
+  for (const raw of siglas) {
+    if (!raw) continue;
+    const s = raw.trim().toUpperCase();
+    if (s in TURNOS_PLANTONISTA_MAP) {
+      const h = TURNOS_PLANTONISTA_MAP[s];
+      freqPlantao[h] = (freqPlantao[h] || 0) + 1;
+    }
+  }
+  const keys = Object.keys(freqPlantao);
+  if (keys.length > 0) {
+    return Number(keys.sort((a, b) => freqPlantao[Number(b)] - freqPlantao[Number(a)])[0]);
+  }
+
+  if (escalaPadrao) {
+    const escSigla = (escalaPadrao.sigla || '').trim().toUpperCase();
+    if (escSigla in TURNOS_PLANTONISTA_MAP) return TURNOS_PLANTONISTA_MAP[escSigla];
+    if (escSigla in TURNOS_DIARISTA_MAP) return TURNOS_DIARISTA_MAP[escSigla];
+  }
+
+  if (chSemanal >= 40) return 8;
+  if (chSemanal <= 20) return 4;
+  return 6;
+};
+
 const calcularHorasSigla = (
   sigla?: string | null,
   horasDiarista: number = 0,
   horasFeriasDia: number = 0,
-  isDiaUtilSemana: boolean = true
+  isDiaUtilSemana: boolean = true,
+  horasAbonoDia: number = 0
 ): number => {
   if (!sigla) return 0;
   const s = sigla.trim().toUpperCase();
+
+  // Código único ABONO (sem faixa fixa de horas): contabiliza a carga horária correspondente ao dia do colaborador
+  if (s === 'ABONO' || s === 'AB' || s.startsWith('AB')) {
+    if (horasAbonoDia > 0) return horasAbonoDia;
+    if (horasDiarista > 0) return horasDiarista;
+    return 0;
+  }
 
   // Folga diarista compensada com carga explícita
   if (s === 'FD6') {
@@ -3360,8 +5237,7 @@ const calcularHorasSigla = (
 
   if (
     ['F', 'FOLGA', 'LM', 'LP', 'A', 'FJ', 'LIC', 'LMS', 'LMT', 'AF', 'AFASTAMENTO'].includes(s) ||
-    s.startsWith('CH') ||
-    s.startsWith('AB')
+    s.startsWith('CH')
   ) {
     return 0;
   }
@@ -3419,6 +5295,7 @@ const computedHorasCriarModal = computed(() => {
   const horasFeriasPadrao = chSemanal === 24
     ? Math.round((chSemanal / 5) * 10) / 10
     : (horasDiarista > 0 ? horasDiarista : Math.round((chSemanal / 5) * 10) / 10);
+  const horasAbonoPadrao = obterHorasAbonoModal(siglasModal, chSemanal, horasDiarista, f?.escala);
 
   criarDias.value.forEach(d => {
     const diaNum = Number(d.dia);
@@ -3433,7 +5310,7 @@ const computedHorasCriarModal = computed(() => {
     const horasDiaristaDia = (['FR', 'FD', 'FD0', 'FER', 'FERIADO'].includes(sUpper) && chSemanal === 24 && temFeriasModal)
       ? horasFeriasPadrao
       : horasDiarista;
-    const h = calcularHorasSigla(siglaEfetiva, horasDiaristaDia, horasFeriasDia, isDiaUtilSemana);
+    const h = calcularHorasSigla(siglaEfetiva, horasDiaristaDia, horasFeriasDia, isDiaUtilSemana, horasAbonoPadrao);
     horasEscaladas += h;
     horasPorDia[diaNum] = h;
   });
@@ -3471,6 +5348,32 @@ const computedHorasCriarModal = computed(() => {
     porcentagemAlocada,
     isDiarista
   };
+});
+
+const formatDateBR = (isoStr?: string | null): string => {
+  if (!isoStr) return '';
+  const clean = String(isoStr).substring(0, 10);
+  const parts = clean.split('-');
+  if (parts.length !== 3) return clean;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+};
+
+const periodosFeriasMesCriar = computed(() => {
+  const funcId = Number(criarForm.funcionario_id);
+  if (!funcId) return [];
+  const fObj = todosFuncionarios.value.find(f => Number(f.id) === funcId) || selectedFuncionarioObj.value;
+  if (!fObj || !Array.isArray((fObj as any).ferias)) return [];
+
+  const mesStr = String(criarForm.mes).padStart(2, '0');
+  const lastDay = String(totalDiasMesCriar.value).padStart(2, '0');
+  const startMonth = `${criarForm.ano}-${mesStr}-01`;
+  const endMonth = `${criarForm.ano}-${mesStr}-${lastDay}`;
+
+  return (fObj as any).ferias.filter((feria: any) => {
+    const ini = String(feria.data_inicio || '').substring(0, 10);
+    const fim = String(feria.data_fim || '').substring(0, 10);
+    return ini && fim && ini <= endMonth && fim >= startMonth;
+  });
 });
 
 const isDiaFeriasColaborador = (dia: number): boolean => {
@@ -3630,11 +5533,17 @@ const openEditarGrade = async (row: ColaboradorGradeRow) => {
 
   for (let d = 1; d <= numDias; d++) {
     const existingDia = row.dias.find(item => item.dia === d);
-    const emFerias = Boolean(existingDia?.is_ferias || isDiaFeriasColaborador(d));
+    const emFerias = Boolean(isDiaFeriasColaborador(d));
+    const sigExist = (existingDia?.sigla || '').trim().toUpperCase();
+    const isSigFeriasOrf = !emFerias && (sigExist === 'FE' || sigExist === 'FERIAS' || sigExist === 'FÉRIAS');
+    const isAbonoSig = sigExist === 'AB' || sigExist.startsWith('AB');
+    const siglaResolved = emFerias
+      ? 'FE'
+      : (isSigFeriasOrf ? '' : (isAbonoSig ? 'ABONO' : (existingDia?.sigla || '')));
     diasList.push({
       dia: d,
-      legenda_sigla: emFerias ? 'FE' : (existingDia?.sigla || ''),
-      descricao: emFerias ? 'Férias' : (existingDia?.descricao || undefined),
+      legenda_sigla: siglaResolved,
+      descricao: emFerias ? 'Férias' : (isSigFeriasOrf ? undefined : (isAbonoSig ? 'Abono' : (existingDia?.descricao || undefined))),
       is_ferias: emFerias
     });
   }
@@ -3723,8 +5632,47 @@ const saveCriarGrade = async () => {
     return;
   }
 
+  // Validar que nenhum dia compreendido no período de férias vigente recebeu outra escala diferente de 'FE'
+  const diaConflitoFerias = criarDias.value.find(d => {
+    if (!isDiaFeriasColaborador(d.dia)) return false;
+    const s = (d.legenda_sigla || '').trim().toUpperCase();
+    return s !== '' && s !== 'FE' && !s.startsWith('FE');
+  });
+  if (diaConflitoFerias) {
+    modalError.value = `Não é permitida a inclusão da escala '${diaConflitoFerias.legenda_sigla}' no Dia ${diaConflitoFerias.dia}, pois a data está compreendida no período de férias vigente do colaborador.`;
+    if (modalBodyRef.value) {
+      modalBodyRef.value.scrollTop = 0;
+    }
+    return;
+  }
+
+  // Garantir 'FE' em todos os dias compreendidos no período de férias vigente
+  criarDias.value.forEach(d => {
+    if (d.is_ferias || isDiaFeriasColaborador(d.dia)) {
+      d.legenda_sigla = 'FE';
+      d.descricao = 'Férias';
+      d.is_ferias = true;
+    }
+  });
+
   if (computedHorasCriarModal.value.ultrapassou && !authStore.isAdmin) {
     modalError.value = `Atenção: A escala atual totaliza ${computedHorasCriarModal.value.horasEscaladas}h e ultrapassa a carga horária contratual mensal permitida (${computedHorasCriarModal.value.tetoMensal}h). Reduza os turnos antes de salvar.`;
+    if (modalBodyRef.value) {
+      modalBodyRef.value.scrollTop = 0;
+    }
+    return;
+  }
+
+  // Bloquear envio para aprovação (status != 'Rascunho') caso haja divergência de carga horária sem justificativa
+  const isSendingForApproval = [
+    'Enviada', 'Enviada_Superior', 'Aguardando_Revisao',
+    'Em_Revisao', 'Aguardando_DIVGP', 'Em_Analise_DIVGP',
+    'Aprovada', 'Publicada'
+  ].includes(criarForm.status);
+  const toleranciaDeficit = computedHorasCriarModal.value.isDiarista ? 1.0 : 12.0;
+  const hasJustificativa = Boolean(criarForm.observacao && criarForm.observacao.trim().length >= 3);
+  if (isSendingForApproval && computedHorasCriarModal.value.saldoRestante > toleranciaDeficit && !hasJustificativa) {
+    modalError.value = `Divergência de carga horária não justificada: a escala possui ${computedHorasCriarModal.value.horasEscaladas}h planejadas para uma carga contratual mensal de ${computedHorasCriarModal.value.tetoMensal}h (faltam ${computedHorasCriarModal.value.saldoRestante}h). Complete os turnos ou informe uma justificativa no campo 'Observações' antes de enviar para aprovação.`;
     if (modalBodyRef.value) {
       modalBodyRef.value.scrollTop = 0;
     }

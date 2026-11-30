@@ -9,6 +9,7 @@ class Funcionario(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     matricula = Column(String(50), unique=True, index=True, nullable=False)
     nome = Column(String(200), nullable=False)
+    login_rede = Column(String(100), index=True, nullable=True)
     carga_horaria = Column(Integer, nullable=False, default=40)
     cargo_id = Column(Integer, ForeignKey("cargos.id"), nullable=False)
     escala_id = Column(Integer, ForeignKey("escalas.id"), nullable=False)

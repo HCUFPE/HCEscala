@@ -24,6 +24,13 @@
             <span>Acessar Gestão de Escalas</span>
           </router-link>
           <router-link 
+            to="/consulta-publica" 
+            class="px-4 py-2.5 bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-100 rounded-xl text-xs font-bold transition-all backdrop-blur-xs flex items-center gap-2 border border-emerald-400/40"
+          >
+            <CalendarIcon class="h-4 w-4" />
+            <span>Consulta Pública de Escalas</span>
+          </router-link>
+          <router-link 
             to="/funcionarios" 
             class="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-medium transition-all backdrop-blur-xs flex items-center gap-2 border border-white/20"
           >

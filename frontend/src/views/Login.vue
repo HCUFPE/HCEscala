@@ -48,6 +48,16 @@
             Entrar
           </Button>
         </div>
+
+        <div class="mt-6 pt-4 border-t border-gray-200 text-center">
+          <router-link
+            to="/consulta-publica"
+            class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 transition-colors"
+          >
+            <CalendarDaysIcon class="h-4 w-4 text-emerald-700" />
+            <span>HC Escalas | Consulta Pública de Escalas Publicadas (Sem Login)</span>
+          </router-link>
+        </div>
       </form>
     </Card>
     <div v-if="error" class="mt-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">

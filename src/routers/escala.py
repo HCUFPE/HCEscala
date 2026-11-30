@@ -59,10 +59,15 @@ async def create_escala(
 ):
     provider = EscalaProvider(db)
     
-    # Validação: Sigla deve ser única
-    sigla_limpa = escala.sigla.strip()
+    # Validação: Sigla deve ser única e evitar duplicidade de códigos de ABONO por faixa de horas
+    sigla_limpa = escala.sigla.strip().upper()
     if not sigla_limpa:
         raise HTTPException(status_code=400, detail="A sigla é obrigatória.")
+    if (sigla_limpa.startswith("AB") or "ABONO" in (escala.descricao or "").upper()) and sigla_limpa != "ABONO":
+        raise HTTPException(
+            status_code=400,
+            detail="Não é permitido criar múltiplos códigos de Abono por faixa de horas. Utilize exclusivamente o código único 'ABONO'."
+        )
     
     existing_sigla = await provider.obter_por_sigla(sigla_limpa)
     if existing_sigla:
@@ -85,10 +90,15 @@ async def update_escala(
 ):
     provider = EscalaProvider(db)
     
-    # Validação: Sigla deve ser única entre escalas com id diferente
-    sigla_limpa = escala.sigla.strip()
+    # Validação: Sigla deve ser única entre escalas com id diferente e evitar duplicidade de ABONO
+    sigla_limpa = escala.sigla.strip().upper()
     if not sigla_limpa:
         raise HTTPException(status_code=400, detail="A sigla é obrigatória.")
+    if (sigla_limpa.startswith("AB") or "ABONO" in (escala.descricao or "").upper()) and sigla_limpa != "ABONO":
+        raise HTTPException(
+            status_code=400,
+            detail="Não é permitido cadastrar códigos de Abono por faixa de horas. Utilize exclusivamente o código único 'ABONO'."
+        )
         
     existing_sigla = await provider.obter_por_sigla(sigla_limpa)
     if existing_sigla and existing_sigla.id != id:

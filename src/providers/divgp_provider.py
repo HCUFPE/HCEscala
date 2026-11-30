@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from src.models.uorg import Uorg
 from src.models.funcionario import Funcionario
 from src.models.funcionario_lotacao import FuncionarioLotacao
-from src.models.grade import Grade
+from src.models.grade import Grade, UnidadePublicacaoVersao
 from src.models.cargo import Cargo
 
 class DivgpProvider:
@@ -79,6 +79,22 @@ class DivgpProvider:
             if target_id:
                 grades_por_uorg.setdefault(target_id, []).append(g)
 
+        # 3.1 Buscar histórico de versões publicadas por unidade no mês/ano
+        stmt_versoes = (
+            select(UnidadePublicacaoVersao)
+            .where(
+                and_(
+                    UnidadePublicacaoVersao.mes == mes,
+                    UnidadePublicacaoVersao.ano == ano
+                )
+            )
+            .order_by(UnidadePublicacaoVersao.versao.desc(), UnidadePublicacaoVersao.id.desc())
+        )
+        res_versoes = await session.execute(stmt_versoes)
+        versoes_por_uorg: Dict[int, List[UnidadePublicacaoVersao]] = {}
+        for v_item in res_versoes.scalars().all():
+            versoes_por_uorg.setdefault(v_item.uorg_id, []).append(v_item)
+
         # 4. Consolidar métricas por UORG
         detalhes_unidades = []
         total_colab_hospital = 0
@@ -100,7 +116,15 @@ class DivgpProvider:
             grades_map = {g.funcionario_id: g for g in grades_unid}
             
             total_pub = sum(1 for g in grades_unid if g.status == "Publicada")
-            total_pend = sum(1 for g in grades_unid if g.status in ["Rascunho", "Enviada", "Aprovada"])
+            total_pend = sum(
+                1 for g in grades_unid
+                if g.status in [
+                    "Rascunho", "Em_Elaboracao",
+                    "Enviada", "Enviada_Superior", "Aguardando_Revisao",
+                    "Em_Revisao", "Aguardando_DIVGP", "Em_Analise_DIVGP",
+                    "Devolvida", "Devolvida_Correcao", "Aprovada"
+                ]
+            )
             
             # Sem grade = colaboradores lotados que não possuem registro de grade na UORG
             total_sem_grade = sum(1 for fid in func_ids_lotados if fid not in grades_map)
@@ -122,6 +146,33 @@ class DivgpProvider:
 
             uorg_pai_nome = u.uorg_pai.nome if u.uorg_pai else "Nível Raiz"
 
+            versoes_unid = versoes_por_uorg.get(u.id, [])
+            ultima_versao_obj = versoes_unid[0] if versoes_unid else None
+
+            # Caso haja escalas publicadas antigas antes da tabela de versões, extrai data/autor das próprias grades
+            grades_publicadas_unid = [g for g in grades_unid if g.status == "Publicada"]
+            fallback_pub_por = next((g.publicado_por or g.login for g in grades_publicadas_unid if (g.publicado_por or g.login)), None)
+            fallback_data_pub = max(
+                (g.data_publicacao or g.data_alteracao for g in grades_publicadas_unid if (g.data_publicacao or g.data_alteracao)),
+                default=None
+            )
+
+            versao_atual = ultima_versao_obj.versao if ultima_versao_obj else (1 if total_pub > 0 else 0)
+            total_versoes = len(versoes_unid) if versoes_unid else (1 if total_pub > 0 else 0)
+            ultima_data_pub_str = (
+                ultima_versao_obj.data_publicacao.isoformat()
+                if (ultima_versao_obj and ultima_versao_obj.data_publicacao)
+                else (fallback_data_pub.isoformat() if fallback_data_pub else None)
+            )
+            ultimo_pub_por_str = (
+                ultima_versao_obj.publicado_por
+                if ultima_versao_obj
+                else fallback_pub_por
+            )
+            unidade_publicada = total_pub > 0
+            is_republicada = versao_atual > 1
+            permite_republicacao = (versao_atual >= 1) and (total_pend > 0 or total_pub > 0)
+
             detalhes_unidades.append({
                 "uorg_id": u.id,
                 "uorg_nome": u.nome,
@@ -137,7 +188,14 @@ class DivgpProvider:
                 "total_pendentes": total_pend,
                 "total_sem_grade": total_sem_grade,
                 "percentual_conclusao": pct,
-                "status_homologacao": status_homolog
+                "status_homologacao": status_homolog,
+                "unidade_publicada": unidade_publicada,
+                "versao_publicada": versao_atual,
+                "total_versoes_publicadas": total_versoes,
+                "is_republicada": is_republicada,
+                "permite_republicacao": permite_republicacao,
+                "ultima_data_publicacao": ultima_data_pub_str,
+                "ultimo_publicado_por": ultimo_pub_por_str
             })
 
         pct_geral = round((total_pub_hospital / total_colab_hospital) * 100, 1) if total_colab_hospital > 0 else 100.0
@@ -363,7 +421,7 @@ class DivgpProvider:
             if status_filter and status_filter.upper() != "TODOS":
                 if status_filter.upper() == "SEM_ESCALA" and grade_status != "Sem Escala":
                     continue
-                elif status_filter.upper() != "SEM_ESCALA" and grade_status != status_filter:
+                elif status_filter.upper() != "SEM_ESCALA" and not GradeProvider.status_corresponde(grade_status, status_filter):
                     continue
 
             # Cálculos de Carga Horária
@@ -394,6 +452,12 @@ class DivgpProvider:
                 horas_ferias_padrao = round(carga_semanal / 5.0, 1) if carga_semanal == 24 else (
                     horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1)
                 )
+                horas_abono_padrao = GradeProvider.obter_horas_abono_colaborador(
+                    siglas=siglas_grade,
+                    escala_padrao=escala_sigla,
+                    carga_horaria_semanal=carga_semanal,
+                    horas_diarista=horas_diarista
+                )
                 tem_ferias_na_grade = any((s or "").strip().upper() in ("FE", "FERIAS", "FÉRIAS") for s in siglas_grade)
 
                 total_horas = round(sum(
@@ -410,7 +474,8 @@ class DivgpProvider:
                             if (1 <= d.dia <= last_day and date(ano, mes, d.dia).weekday() < 5)
                             else 0.0
                         ),
-                        is_dia_util_semana=(1 <= d.dia <= last_day and date(ano, mes, d.dia).weekday() < 5)
+                        is_dia_util_semana=(1 <= d.dia <= last_day and date(ano, mes, d.dia).weekday() < 5),
+                        horas_abono_dia=horas_abono_padrao
                     )
                     for d in grade.dias
                 ), 1)
@@ -440,6 +505,18 @@ class DivgpProvider:
                 "observacao": grade.observacao if grade else None,
                 "login_responsavel": grade.login if grade else None,
                 "data_alteracao": grade.data_alteracao.isoformat() if (grade and grade.data_alteracao) else None,
+                "enviado_por": grade.enviado_por if grade else None,
+                "data_envio": grade.data_envio.isoformat() if (grade and grade.data_envio) else None,
+                "revisado_por": grade.revisado_por if grade else None,
+                "data_revisao": grade.data_revisao.isoformat() if (grade and grade.data_revisao) else None,
+                "aprovado_por": grade.aprovado_por if grade else None,
+                "data_aprovacao": grade.data_aprovacao.isoformat() if (grade and grade.data_aprovacao) else None,
+                "publicado_por": grade.publicado_por if grade else None,
+                "data_publicacao": grade.data_publicacao.isoformat() if (grade and grade.data_publicacao) else None,
+                "versao_publicada": (grade.versao_publicada or 0) if grade else 0,
+                "devolvido_por": grade.devolvido_por if grade else None,
+                "data_devolucao": grade.data_devolucao.isoformat() if (grade and grade.data_devolucao) else None,
+                "justificativa_devolucao": grade.justificativa_devolucao if grade else None,
                 "carga_horaria_semanal": carga_semanal,
                 "carga_horaria_mensal_teto": ch_teto,
                 "total_horas_escaladas": total_horas,

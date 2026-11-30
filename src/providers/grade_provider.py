@@ -1,11 +1,12 @@
 from typing import List, Optional, Dict, Any
-from datetime import date
+from datetime import date, datetime
 import calendar
+import json
 from sqlalchemy import select, update, delete, and_, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.models.grade import Grade, GradeDia
+from src.models.grade import Grade, GradeDia, GradeMovimentacao, UnidadePublicacaoVersao
 from src.models.funcionario import Funcionario
 from src.models.funcionario_lotacao import FuncionarioLotacao
 from src.models.funcionario_ferias import FuncionarioFerias
@@ -20,14 +21,19 @@ class GradeProvider:
     # Mapeamento de turnos de diaristas (em horas trabalhadas por dia)
     TURNOS_DIARISTA_MAP: Dict[str, float] = {
         "M8": 4.0, "M10": 4.0, "M26": 4.0, "T10": 4.0, "T11": 4.0,
-        "T25": 4.0, "T26": 4.0, "T27": 4.0, "N11": 4.0, "M4": 4.0, "T4": 4.0, "4H": 4.0, "FE4": 4.0,
-        "P5H7I": 5.0, "5H": 5.0, "FE5": 5.0,
-        "M": 6.0, "M6": 6.0, "MANHA": 6.0, "M15": 6.0, "M17": 6.0,
+        "T25": 4.0, "T26": 4.0, "T27": 4.0, "N11": 4.0, "M4": 4.0, "T4": 4.0, "4H": 4.0, "FE4": 4.0, "AFIN4": 4.0,
+        "M1": 4.0, "M2": 4.0, "M3": 4.0, "M5": 4.0, "M19": 4.0,
+        "T1": 4.0, "T2": 4.0, "T3": 4.0, "T5": 4.0, "T9": 4.0,
+        "P5H7I": 5.0, "5H": 5.0, "FE5": 5.0, "M13": 5.0, "M18": 5.0, "T14": 5.0, "T18": 6.0,
+        "M": 6.0, "M6": 6.0, "MANHA": 6.0, "MANHÃ": 6.0, "M15": 6.0, "M17": 6.0,
+        "M9": 6.0, "M11": 6.0, "M12": 6.0, "M14": 6.0, "M20": 6.0,
         "T": 6.0, "T6": 6.0, "TARDE": 6.0, "T15": 6.0, "T17": 6.0,
-        "T18": 6.0, "T19": 6.0, "T28": 6.0, "TN2": 6.0, "TN3": 6.0, "TN4": 6.0,
+        "T7": 6.0, "T12": 6.0, "T13": 6.0, "T16": 6.0, "T20": 6.0,
+        "T19": 6.0, "T28": 6.0, "TN2": 6.0, "TN3": 6.0, "TN4": 6.0,
+        "MT9": 6.0, "MT10": 6.0,
         "AFIN6": 6.0, "FD6": 6.0, "FE6": 6.0, "6H": 6.0,
         "AFIN7": 7.0, "7H": 7.0, "FE7": 7.0,
-        
+
         "MT": 8.0, "MT1": 8.0, "MT2": 8.0, "MT3": 8.0, "MT4": 8.0, "MT5": 8.0,
         "MT6": 8.0, "MT7": 8.0, "MT8": 8.0, "MT11": 8.0, "MT12": 8.0, "MT13": 8.0,
         "MT16": 8.0, "MT22": 8.0, "MT23": 8.0, "MT24": 8.0, "MT25": 8.0,
@@ -40,15 +46,45 @@ class GradeProvider:
     # Mapeamento de turnos de plantonistas (em horas trabalhadas por plantão)
     TURNOS_PLANTONISTA_MAP: Dict[str, float] = {
         "PM10H7": 10.0, "PM10H8": 10.0, "10H": 10.0, "FE10": 10.0,
-        "D": 12.0, "D6": 12.0, "SD": 12.0, "DIA": 12.0, "DIURNO": 12.0,
-        "P12D": 12.0, "12X36": 12.0, "P12": 12.0,
-        "N": 12.0, "N8": 12.0, "SN": 12.0, "NOITE": 12.0, "P12N": 12.0, "12H": 12.0,
-        "FE12": 12.0, "FE12D": 12.0, "FE12N": 12.0,
-        "M16": 16.0, "PMHD16": 16.0, "16H": 16.0, "FE16": 16.0,
-        "PM18H7": 18.0, "PM18H8": 18.0, "18H": 18.0, "FE18": 18.0,
+        "MT14": 10.0, "MT15": 10.0, "MT17": 10.0, "MT18": 10.0, "MT19": 10.0, "MT20": 10.0, "MT21": 10.0,
+        "D": 12.0, "D1": 12.0, "D2": 12.0, "D3": 12.0, "D4": 12.0, "D5": 12.0, "D6": 12.0, "D7": 12.0, "D9": 12.0,
+        "SD": 12.0, "DIA": 12.0, "DIURNO": 12.0,
+        "P12D": 12.0, "12X36": 12.0, "P12": 12.0, "DA12": 12.0, "M7": 12.0,
+        "N": 12.0, "N1": 12.0, "N2": 12.0, "N3": 12.0, "N4": 12.0, "N5": 12.0, "N6": 12.0, "N7": 12.0, "N8": 12.0, "N9": 12.0,
+        "SN": 12.0, "NOITE": 12.0, "NOTURNO": 12.0, "P12N": 12.0, "12H": 12.0,
+        "FE12": 12.0, "FE12D": 12.0, "FE12N": 12.0, "SOB": 12.0, "SOB12": 12.0,
+        "M16": 16.0, "PMHD16": 16.0, "16H": 16.0, "FE16": 16.0, "DA16": 16.0,
+        "PM18H7": 18.0, "PM18H8": 18.0, "18H": 18.0, "FE18": 18.0, "DA18": 18.0,
         "PM20H7": 20.0, "PM20H8": 20.0, "20H": 20.0, "FE20": 20.0,
-        "PM1": 24.0, "P24": 24.0, "24H": 24.0, "FE24": 24.0,
+        "PM1": 24.0, "P24": 24.0, "24H": 24.0, "FE24": 24.0, "DN": 24.0,
+        "DN1": 24.0, "DN2": 24.0, "DN3": 24.0, "DN4": 24.0, "DN5": 24.0, "DN6": 24.0, "SOB24": 24.0,
     }
+
+    # Mapeamento de grupos equivalentes de status do fluxo de aprovação
+    STATUS_EQUIVALENTES: Dict[str, List[str]] = {
+        "Rascunho": ["Rascunho", "Em_Elaboracao", "Em elaboração"],
+        "Em_Elaboracao": ["Rascunho", "Em_Elaboracao", "Em elaboração"],
+        "Enviada_Superior": ["Enviada_Superior", "Enviada", "Aguardando_Revisao", "Aguardando revisão"],
+        "Aguardando_Revisao": ["Enviada_Superior", "Enviada", "Aguardando_Revisao", "Aguardando revisão"],
+        "Em_Revisao": ["Em_Revisao", "Em revisão"],
+        "Aguardando_DIVGP": ["Aguardando_DIVGP", "Aguardando DIVGP"],
+        "Em_Analise_DIVGP": ["Em_Analise_DIVGP", "Em análise DIVGP"],
+        "Devolvida": ["Devolvida", "Devolvida_Correcao", "Devolvida para correção"],
+        "Devolvida_Correcao": ["Devolvida", "Devolvida_Correcao", "Devolvida para correção"],
+        "Aprovada": ["Aprovada"],
+        "Publicada": ["Publicada"],
+    }
+
+    @staticmethod
+    def status_corresponde(status_atual: Optional[str], status_filtro: Optional[str]) -> bool:
+        if not status_filtro or status_filtro == "Todos":
+            return True
+        s_atual = (status_atual or "Pendente").strip()
+        s_filtro = status_filtro.strip()
+        if s_atual == s_filtro:
+            return True
+        equivalentes = GradeProvider.STATUS_EQUIVALENTES.get(s_filtro, [s_filtro])
+        return s_atual in equivalentes
 
     @staticmethod
     def obter_horas_diarista_colaborador(
@@ -111,12 +147,55 @@ class GradeProvider:
         return 0.0
 
     @staticmethod
+    def obter_horas_abono_colaborador(
+        siglas: List[Optional[str]],
+        escala_padrao: Optional[str] = None,
+        carga_horaria_semanal: int = 40,
+        horas_diarista: float = 0.0
+    ) -> float:
+        """
+        Determina a carga horária correspondente ao dia do colaborador para fins de contabilização
+        do código único ABONO (sem faixa fixa de horas):
+        - Para Diarista (horas_diarista > 0): contabiliza a jornada diária do diarista (ex: 4h, 6h, 8h).
+        - Para Plantonista (horas_diarista == 0): contabiliza a jornada do plantão predominante na escala
+          do colaborador (ou da escala padrão do cadastro, ex: 12h).
+        """
+        if horas_diarista > 0:
+            return float(horas_diarista)
+
+        contagem_plantao: Dict[float, int] = {}
+        for s in siglas:
+            if not s:
+                continue
+            s_up = s.strip().upper()
+            if s_up in GradeProvider.TURNOS_PLANTONISTA_MAP:
+                h = GradeProvider.TURNOS_PLANTONISTA_MAP[s_up]
+                contagem_plantao[h] = contagem_plantao.get(h, 0) + 1
+
+        if contagem_plantao:
+            return float(max(contagem_plantao.items(), key=lambda item: item[1])[0])
+
+        if escala_padrao:
+            esc_up = escala_padrao.strip().upper()
+            if esc_up in GradeProvider.TURNOS_PLANTONISTA_MAP:
+                return float(GradeProvider.TURNOS_PLANTONISTA_MAP[esc_up])
+            if esc_up in GradeProvider.TURNOS_DIARISTA_MAP:
+                return float(GradeProvider.TURNOS_DIARISTA_MAP[esc_up])
+
+        if carga_horaria_semanal >= 40:
+            return 8.0
+        if carga_horaria_semanal <= 20:
+            return 4.0
+        return 6.0
+
+    @staticmethod
     def calcular_horas_turno(
         sigla: Optional[str],
         escala: Optional[Escala] = None,
         horas_diarista: float = 0.0,
         horas_ferias_dia: float = 0.0,
-        is_dia_util_semana: bool = True
+        is_dia_util_semana: bool = True,
+        horas_abono_dia: float = 0.0
     ) -> float:
         """
         Calcula as horas trabalhadas para uma determinada sigla/escala.
@@ -124,10 +203,21 @@ class GradeProvider:
           em dias de semana (seg-sex) contabilizam a jornada diária do diarista.
         - Para Plantonista (horas_diarista == 0): Feriado sem plantão (FR, FD0) conta 0h,
           e quando há plantão no dia do feriado (ex: D6, N8) conta normalmente as horas do plantão.
+        - Para ABONO (código único sem carga horária fixa própria): contabiliza a carga horária
+          correspondente ao dia do colaborador (horas_abono_dia ou horas_diarista).
         """
         if not sigla:
             return 0.0
         sigla_upper = sigla.strip().upper()
+
+        # Código único ABONO (e compatibilidade com registros legados AB/AB*):
+        # Contabiliza a carga horária correspondente ao dia do colaborador
+        if sigla_upper in ("ABONO", "AB") or sigla_upper.startswith("AB"):
+            if horas_abono_dia > 0:
+                return float(horas_abono_dia)
+            if horas_diarista > 0:
+                return float(horas_diarista)
+            return 0.0
 
         # Folga diarista compensada com carga explícita
         if sigla_upper == "FD6":
@@ -154,12 +244,11 @@ class GradeProvider:
         if sigla_upper in GradeProvider.TURNOS_PLANTONISTA_MAP:
             return GradeProvider.TURNOS_PLANTONISTA_MAP[sigla_upper]
 
-        # Folgas, Afastamentos, Compensações e Abonos -> 0h
+        # Folgas, Afastamentos e Compensações -> 0h
         if (
             sigla_upper in ["F", "FOLGA", "LM", "LP", "A", "FJ", "LIC", "PC1"]
             or sigla_upper.startswith("FOLGA")
             or sigla_upper.startswith("CH")
-            or sigla_upper.startswith("AB")
         ):
             return 0.0
 
@@ -204,10 +293,106 @@ class GradeProvider:
             selectinload(Grade.funcionario).selectinload(Funcionario.escala),
             selectinload(Grade.uorg).selectinload(Uorg.uorg_pai),
             selectinload(Grade.posto),
-            selectinload(Grade.dias).selectinload(GradeDia.escala)
-        ).where(Grade.id == id)
+            selectinload(Grade.dias).selectinload(GradeDia.escala),
+            selectinload(Grade.movimentacoes)
+        ).where(Grade.id == id).execution_options(populate_existing=True)
         result = await session.execute(stmt)
         return result.scalars().first()
+
+    @staticmethod
+    async def registrar_movimentacao(
+        session: AsyncSession,
+        grade: Grade,
+        status_anterior: Optional[str],
+        status_novo: str,
+        acao: str,
+        usuario: str,
+        justificativa: Optional[str] = None,
+        data_hora: Optional[datetime] = None
+    ) -> GradeMovimentacao:
+        mov = GradeMovimentacao(
+            grade_id=grade.id,
+            uorg_id=grade.uorg_id,
+            mes=grade.mes,
+            ano=grade.ano,
+            status_anterior=status_anterior,
+            status_novo=status_novo,
+            acao=acao,
+            usuario=usuario,
+            justificativa=justificativa,
+            data_hora=data_hora or datetime.now()
+        )
+        session.add(mov)
+        return mov
+
+    @staticmethod
+    async def get_historico_grade(session: AsyncSession, grade_id: int) -> List[Dict[str, Any]]:
+        stmt = (
+            select(GradeMovimentacao, Funcionario.nome, Funcionario.matricula)
+            .join(Grade, Grade.id == GradeMovimentacao.grade_id)
+            .join(Funcionario, Funcionario.id == Grade.funcionario_id)
+            .where(GradeMovimentacao.grade_id == grade_id)
+            .order_by(GradeMovimentacao.data_hora.desc(), GradeMovimentacao.id.desc())
+        )
+        res = await session.execute(stmt)
+        items = []
+        for mov, func_nome, func_mat in res.all():
+            items.append({
+                "id": mov.id,
+                "grade_id": mov.grade_id,
+                "uorg_id": mov.uorg_id,
+                "mes": mov.mes,
+                "ano": mov.ano,
+                "funcionario_nome": func_nome,
+                "funcionario_matricula": func_mat,
+                "status_anterior": mov.status_anterior,
+                "status_novo": mov.status_novo,
+                "acao": mov.acao,
+                "usuario": mov.usuario,
+                "justificativa": mov.justificativa,
+                "data_hora": mov.data_hora.isoformat() if mov.data_hora else None
+            })
+        return items
+
+    @staticmethod
+    async def get_historico_lote_unidade(
+        session: AsyncSession,
+        unidade_id: int,
+        mes: int,
+        ano: int
+    ) -> List[Dict[str, Any]]:
+        stmt = (
+            select(GradeMovimentacao, Funcionario.nome, Funcionario.matricula)
+            .join(Grade, Grade.id == GradeMovimentacao.grade_id)
+            .join(Funcionario, Funcionario.id == Grade.funcionario_id)
+            .where(
+                and_(
+                    GradeMovimentacao.uorg_id == unidade_id,
+                    GradeMovimentacao.mes == mes,
+                    GradeMovimentacao.ano == ano
+                )
+            )
+            .order_by(GradeMovimentacao.data_hora.desc(), GradeMovimentacao.id.desc())
+        )
+        res = await session.execute(stmt)
+        items = []
+        for mov, func_nome, func_mat in res.all():
+            items.append({
+                "id": mov.id,
+                "grade_id": mov.grade_id,
+                "uorg_id": mov.uorg_id,
+                "mes": mov.mes,
+                "ano": mov.ano,
+                "funcionario_nome": func_nome,
+                "funcionario_matricula": func_mat,
+                "status_anterior": mov.status_anterior,
+                "status_novo": mov.status_novo,
+                "acao": mov.acao,
+                "usuario": mov.usuario,
+                "justificativa": mov.justificativa,
+                "data_hora": mov.data_hora.isoformat() if mov.data_hora else None
+            })
+        return items
 
     @staticmethod
     async def get_by_funcionario_unidade_mes_ano(
@@ -428,7 +613,7 @@ class GradeProvider:
             if status_filter and status_filter != "Todos":
                 if status_filter == "Pendente" and grade_atual is not None:
                     continue
-                elif status_filter != "Pendente" and (not grade_atual or grade_atual.status != status_filter):
+                elif status_filter != "Pendente" and (not grade_atual or not GradeProvider.status_corresponde(grade_atual.status, status_filter)):
                     continue
 
             # Filtro por posto (aplicar no resultado final para garantir correspondência exata se houver)
@@ -505,6 +690,42 @@ class GradeProvider:
                         grade_atual = existing_ferias_grade
                         status_atual = grade_atual.status
 
+            # 4.1 Se já existe grade_atual (e não está bloqueada/Publicada) e há férias cadastradas na Fonte Única para este mês,
+            # garante que todos os dias compreendidos no período de férias vigente reflitam automaticamente 'FE' na grade
+            if ferias_no_mes and grade_atual is not None and grade_atual.status != "Publicada" and not apenas_publicadas:
+                dias_existentes_map = {d.dia: d for d in grade_atual.dias}
+                precisou_sincronizar_fe = False
+                for d_num in range(1, last_day + 1):
+                    d_dt = date(ano, mes, d_num)
+                    if any(f.data_inicio <= d_dt <= f.data_fim for f in ferias_no_mes):
+                        dia_obj = dias_existentes_map.get(d_num)
+                        if not dia_obj:
+                            novo_fe = GradeDia(grade_id=grade_atual.id, dia=d_num, escala_id=None, legenda_sigla="FE", descricao="Férias")
+                            session.add(novo_fe)
+                            precisou_sincronizar_fe = True
+                        elif (dia_obj.legenda_sigla or "").strip().upper() != "FE":
+                            dia_obj.legenda_sigla = "FE"
+                            dia_obj.escala_id = None
+                            dia_obj.descricao = "Férias"
+                            precisou_sincronizar_fe = True
+                if precisou_sincronizar_fe:
+                    await session.commit()
+                    grade_atual = await GradeProvider.get_by_id(session, grade_atual.id)
+
+            ferias_periodos_info = [
+                {
+                    "id": f.id,
+                    "data_inicio": f.data_inicio.isoformat(),
+                    "data_fim": f.data_fim.isoformat(),
+                    "origem_dados": getattr(f, "origem_dados", None) or "CADASTRO_DIVGP",
+                    "lote_importacao": getattr(f, "lote_importacao", None),
+                    "observacao": getattr(f, "observacao", None),
+                    "login": f.login,
+                    "data_alteracao": f.data_alteracao.isoformat() if f.data_alteracao else None
+                }
+                for f in ferias_no_mes
+            ]
+
             # Dias da grade atual
             dias_map_atual = {d.dia: d for d in grade_atual.dias} if grade_atual else {}
 
@@ -530,6 +751,12 @@ class GradeProvider:
 
             horas_ferias_padrao = round(carga_horaria_semanal / 5.0, 1) if carga_horaria_semanal == 24 else (
                 horas_diarista if horas_diarista > 0 else round(carga_horaria_semanal / 5.0, 1)
+            )
+            horas_abono_padrao = GradeProvider.obter_horas_abono_colaborador(
+                siglas=todas_siglas_func,
+                escala_padrao=escala_sigla,
+                carga_horaria_semanal=carga_horaria_semanal,
+                horas_diarista=horas_diarista
             )
 
             # Dias das outras unidades/postos (para divisão de carga horária e visualização de alocações externas)
@@ -576,9 +803,13 @@ class GradeProvider:
                     escala_id = None
                     descricao = "Férias"
                 elif dia_item:
-                    sigla = dia_item.legenda_sigla
+                    raw_sigla = dia_item.legenda_sigla
+                    if raw_sigla and (raw_sigla.strip().upper() == "AB" or raw_sigla.strip().upper().startswith("AB")):
+                        sigla = "ABONO"
+                    else:
+                        sigla = raw_sigla
                     escala_id = dia_item.escala_id
-                    descricao = dia_item.descricao or (f"Feriado: {feriado_nome}" if is_feriado else None)
+                    descricao = dia_item.descricao or ("Abono" if sigla == "ABONO" else (f"Feriado: {feriado_nome}" if is_feriado else None))
                 elif outra_unidade_sigla is not None:
                     sigla = None
                     escala_id = None
@@ -620,7 +851,8 @@ class GradeProvider:
                     dia_item.escala if dia_item else None,
                     horas_diarista=horas_diarista_dia,
                     horas_ferias_dia=horas_ferias_dia,
-                    is_dia_util_semana=is_dia_util_semana
+                    is_dia_util_semana=is_dia_util_semana,
+                    horas_abono_dia=horas_abono_padrao
                 )
 
                 dias_list.append({
@@ -675,7 +907,8 @@ class GradeProvider:
                         if (date(ano, mes, d["dia"]).weekday() < 5)
                         else 0.0
                     ),
-                    is_dia_util_semana=(date(ano, mes, d["dia"]).weekday() < 5)
+                    is_dia_util_semana=(date(ano, mes, d["dia"]).weekday() < 5),
+                    horas_abono_dia=horas_abono_padrao
                 )
                 for d in dias_list if d["is_outra_unidade"]
             )
@@ -683,6 +916,109 @@ class GradeProvider:
             ultrapassou_ch = (total_horas_escaladas > carga_horaria_mensal_teto)
             horas_excedentes = max(0.0, round(total_horas_escaladas - carga_horaria_mensal_teto, 1))
             saldo_ch = round(carga_horaria_mensal_teto - total_horas_escaladas, 1)
+
+            # Verificar inconsistências de carga horária (planejada vs contratual):
+            # - Para diarista: exige 100% da carga contratual (tolerância 0.5h)
+            # - Para plantonista: exige não ultrapassar o teto e não ficar abaixo de 1 plantão (12h) sem justificativa
+            tolerancia_deficit = 1.0 if is_diarista else 12.0
+            incompleta_ch = (saldo_ch > tolerancia_deficit)
+            tem_justificativa = bool(grade_atual and grade_atual.observacao and len(grade_atual.observacao.strip()) >= 3)
+            tem_inconsistencia = bool(grade_atual is not None and (ultrapassou_ch or incompleta_ch))
+            if ultrapassou_ch:
+                tipo_inconsistencia = "EXCEDENTE"
+            elif incompleta_ch and grade_atual is not None:
+                tipo_inconsistencia = "DEFICIT"
+            else:
+                tipo_inconsistencia = None
+
+            # Contagem de dias preenchidos e detecção de alertas/inconsistências (5.2)
+            dias_preenchidos_count = sum(
+                1 for d_item in dias_list
+                if d_item.get("sigla") or d_item.get("is_ferias") or d_item.get("is_outra_unidade")
+            )
+            dias_sem_lancamento_count = max(0, last_day - dias_preenchidos_count)
+            escala_incompleta_dias = bool(
+                grade_atual is not None
+                and dias_preenchidos_count > 0
+                and (
+                    (is_diarista and sum(
+                        1 for d_item in dias_list
+                        if date(ano, mes, d_item["dia"]).weekday() < 5
+                        and not (d_item.get("sigla") or d_item.get("is_ferias") or d_item.get("is_outra_unidade"))
+                    ) > 0)
+                    or (not is_diarista and incompleta_ch)
+                )
+            )
+
+            regime_str = f"Diarista ({horas_diarista:.1f}h/dia, {dias_uteis_no_mes} dias úteis)" if is_diarista else f"Plantonista ({carga_horaria_semanal}h/sem)"
+            if ultrapassou_ch:
+                detalhamento_carga_horaria = (
+                    f"Carga planejada: {total_horas_escaladas:.1f}h | Contratual: {carga_horaria_mensal_teto:.1f}h ({regime_str}) "
+                    f"• Excedente de +{horas_excedentes:.1f}h"
+                )
+            elif incompleta_ch:
+                just_status = f"Justificado ({grade_atual.observacao.strip()})" if (tem_justificativa and grade_atual and grade_atual.observacao) else "Sem justificativa registrada"
+                detalhamento_carga_horaria = (
+                    f"Carga planejada: {total_horas_escaladas:.1f}h | Contratual: {carga_horaria_mensal_teto:.1f}h ({regime_str}) "
+                    f"• Déficit de -{saldo_ch:.1f}h • {just_status}"
+                )
+            else:
+                detalhamento_carga_horaria = (
+                    f"Carga planejada: {total_horas_escaladas:.1f}h | Contratual: {carga_horaria_mensal_teto:.1f}h ({regime_str}) • Compatível"
+                )
+
+            alertas_inconsistencias: List[Dict[str, Any]] = []
+            if len(ferias_no_mes) > 0:
+                per_txt = ", ".join(f"{f.data_inicio.strftime('%d/%m/%Y')} a {f.data_fim.strftime('%d/%m/%Y')}" for f in ferias_no_mes)
+                alertas_inconsistencias.append({
+                    "codigo": "COLABORADOR_FERIAS",
+                    "severidade": "INFO",
+                    "comportamento": "IMPEDIR_LANCAMENTO",
+                    "mensagem": f"Colaborador em férias ({per_txt}): lançamentos de plantão bloqueados nos dias de férias.",
+                    "detalhe": per_txt
+                })
+            if ultrapassou_ch and grade_atual is not None:
+                alertas_inconsistencias.append({
+                    "codigo": "CARGA_HORARIA_EXCEDIDA",
+                    "severidade": "ERRO",
+                    "comportamento": "ALERTAR_OU_IMPEDIR",
+                    "mensagem": f"Carga horária excedida em +{horas_excedentes:.1f}h ({total_horas_escaladas:.1f}h / {carga_horaria_mensal_teto:.1f}h).",
+                    "detalhe": detalhamento_carga_horaria
+                })
+            if incompleta_ch and grade_atual is not None:
+                alertas_inconsistencias.append({
+                    "codigo": "CARGA_HORARIA_INSUFICIENTE",
+                    "severidade": "AVISO" if tem_justificativa else "ERRO",
+                    "comportamento": "ALERTAR",
+                    "mensagem": f"Carga horária insuficiente: faltam {saldo_ch:.1f}h para atingir {carga_horaria_mensal_teto:.1f}h.",
+                    "detalhe": detalhamento_carga_horaria
+                })
+            if escala_incompleta_dias:
+                alertas_inconsistencias.append({
+                    "codigo": "ESCALA_INCOMPLETA",
+                    "severidade": "AVISO",
+                    "comportamento": "ALERTAR_ANTES_ENVIO",
+                    "mensagem": f"Escala incompleta: {dias_preenchidos_count} de {last_day} dias possuem lançamento.",
+                    "detalhe": f"{dias_sem_lancamento_count} dia(s) do mês sem turno ou folga informada."
+                })
+
+            # Detectar eventual duplicidade no mesmo dia entre a grade atual e outra unidade
+            for d_item in dias_list:
+                s_at = (d_item.get("sigla") or "").strip().upper()
+                s_ou = (d_item.get("outra_unidade_sigla") or "").strip().upper()
+                if (
+                    s_at and s_ou
+                    and s_at not in ("F", "FOLGA", "FR", "FD", "FD0", "FER", "FERIADO", "FE", "FERIAS", "FÉRIAS")
+                    and s_ou not in ("F", "FOLGA", "FR", "FD", "FD0", "FER", "FERIADO", "FE", "FERIAS", "FÉRIAS")
+                    and s_at == s_ou
+                ):
+                    alertas_inconsistencias.append({
+                        "codigo": "DUPLICIDADE_MESMO_DIA",
+                        "severidade": "ERRO",
+                        "comportamento": "IMPEDIR_OU_ALERTAR",
+                        "mensagem": f"Duplicidade no dia {d_item['dia']:02d}: turno '{s_at}' duplicado com '{d_item.get('outra_unidade_nome')}'.",
+                        "detalhe": f"Dia {d_item['dia']:02d}/{mes:02d}/{ano}"
+                    })
 
             matrix_items.append({
                 "funcionario_id": func_obj.id,
@@ -704,15 +1040,38 @@ class GradeProvider:
                 "horas_excedentes": horas_excedentes,
                 "saldo_horas": saldo_ch,
                 "ultrapassou_carga_horaria": ultrapassou_ch,
+                "incompleta_carga_horaria": incompleta_ch,
+                "tem_inconsistencia": tem_inconsistencia,
+                "tipo_inconsistencia": tipo_inconsistencia,
+                "tem_justificativa": tem_justificativa,
+                "dias_preenchidos_count": dias_preenchidos_count,
+                "total_dias_mes": last_day,
+                "dias_sem_lancamento_count": dias_sem_lancamento_count,
+                "escala_incompleta_dias": escala_incompleta_dias,
+                "detalhamento_carga_horaria": detalhamento_carga_horaria,
+                "alertas_inconsistencias": alertas_inconsistencias,
                 "has_multiple_lotacoes": has_multiple_lotacoes,
                 "total_lotacoes": len(lotacoes_ativas),
                 "lotacoes_info": lotacoes_info,
                 "is_ferias_mes": len(ferias_no_mes) > 0,
+                "ferias_periodos": ferias_periodos_info,
                 "is_diarista": is_diarista,
                 "grade_id": grade_atual.id if grade_atual else None,
                 "grade_status": status_atual,
                 "is_bloqueada": (status_atual == "Publicada"),
                 "observacao": grade_atual.observacao if grade_atual else None,
+                "enviado_por": grade_atual.enviado_por if grade_atual else None,
+                "data_envio": grade_atual.data_envio.isoformat() if (grade_atual and grade_atual.data_envio) else None,
+                "revisado_por": grade_atual.revisado_por if grade_atual else None,
+                "data_revisao": grade_atual.data_revisao.isoformat() if (grade_atual and grade_atual.data_revisao) else None,
+                "aprovado_por": grade_atual.aprovado_por if grade_atual else None,
+                "data_aprovacao": grade_atual.data_aprovacao.isoformat() if (grade_atual and grade_atual.data_aprovacao) else None,
+                "publicado_por": grade_atual.publicado_por if grade_atual else None,
+                "data_publicacao": grade_atual.data_publicacao.isoformat() if (grade_atual and grade_atual.data_publicacao) else None,
+                "versao_publicada": (grade_atual.versao_publicada or 0) if grade_atual else 0,
+                "devolvido_por": grade_atual.devolvido_por if grade_atual else None,
+                "data_devolucao": grade_atual.data_devolucao.isoformat() if (grade_atual and grade_atual.data_devolucao) else None,
+                "justificativa_devolucao": grade_atual.justificativa_devolucao if grade_atual else None,
                 "dias": dias_list
             })
         # Ordenação padrão da matriz:
@@ -743,10 +1102,24 @@ class GradeProvider:
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             return None
+        agora = datetime.now()
+        status_ant = grade.status
         grade.status = "Enviada_Superior"
         grade.login = login
+        grade.enviado_por = login
+        grade.data_envio = agora
         if observacao:
             grade.observacao = observacao
+        await GradeProvider.registrar_movimentacao(
+            session=session,
+            grade=grade,
+            status_anterior=status_ant,
+            status_novo="Enviada_Superior",
+            acao="ENVIO_REVISAO",
+            usuario=login,
+            justificativa=observacao or grade.observacao,
+            data_hora=agora
+        )
         await session.commit()
         return await GradeProvider.get_by_id(session, id)
 
@@ -756,54 +1129,519 @@ class GradeProvider:
         unidade_id: int,
         mes: int,
         ano: int,
-        login: str
+        login: str,
+        justificativa_lote: Optional[str] = None
     ) -> int:
         """
         Encaminha em lote todas as grades de uma UORG para a chefia superior imediata.
+        Registra data/hora do envio, quem enviou e histórico de movimentação para cada escala do lote.
         """
         # Materializa eventuais colaboradores de férias sem grade antes do envio em lote
         await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
-        stmt = (
+        agora = datetime.now()
+        stmt = select(Grade).where(
+            and_(
+                Grade.uorg_id == unidade_id,
+                Grade.mes == mes,
+                Grade.ano == ano,
+                Grade.status != "Publicada"
+            )
+        )
+        res = await session.execute(stmt)
+        grades_lote = res.scalars().all()
+        for g in grades_lote:
+            status_ant = g.status
+            g.status = "Enviada_Superior"
+            g.login = login
+            g.enviado_por = login
+            g.data_envio = agora
+            await GradeProvider.registrar_movimentacao(
+                session=session,
+                grade=g,
+                status_anterior=status_ant,
+                status_novo="Enviada_Superior",
+                acao="ENVIO_LOTE_REVISAO",
+                usuario=login,
+                justificativa=justificativa_lote or "Envio em lote da unidade para revisão da chefia",
+                data_hora=agora
+            )
+        await session.commit()
+        return len(grades_lote)
+
+    @staticmethod
+    async def iniciar_revisao(session: AsyncSession, id: int, login: str, observacao: Optional[str] = None) -> Optional[Grade]:
+        """
+        Chefia da unidade inicia a revisão da escala ('Em_Revisao' — Em revisão).
+        """
+        grade = await GradeProvider.get_by_id(session, id)
+        if not grade:
+            return None
+        agora = datetime.now()
+        status_ant = grade.status
+        grade.status = "Em_Revisao"
+        grade.login = login
+        grade.revisado_por = login
+        grade.data_revisao = agora
+        if observacao:
+            grade.observacao = observacao
+        await GradeProvider.registrar_movimentacao(
+            session=session,
+            grade=grade,
+            status_anterior=status_ant,
+            status_novo="Em_Revisao",
+            acao="INICIO_REVISAO",
+            usuario=login,
+            justificativa=observacao or "Chefia da unidade iniciou a revisão da escala",
+            data_hora=agora
+        )
+        await session.commit()
+        return await GradeProvider.get_by_id(session, id)
+
+    @staticmethod
+    async def enviar_divgp(session: AsyncSession, id: int, login: str, observacao: Optional[str] = None) -> Optional[Grade]:
+        """
+        Chefia da unidade encaminha a escala para a DIVGP ('Aguardando_DIVGP' — Aguardando DIVGP).
+        """
+        grade = await GradeProvider.get_by_id(session, id)
+        if not grade:
+            return None
+        agora = datetime.now()
+        status_ant = grade.status
+        grade.status = "Aguardando_DIVGP"
+        grade.login = login
+        grade.revisado_por = login
+        grade.data_revisao = agora
+        if not grade.enviado_por:
+            grade.enviado_por = login
+            grade.data_envio = agora
+        if observacao:
+            grade.observacao = observacao
+        await GradeProvider.registrar_movimentacao(
+            session=session,
+            grade=grade,
+            status_anterior=status_ant,
+            status_novo="Aguardando_DIVGP",
+            acao="ENVIO_DIVGP",
+            usuario=login,
+            justificativa=observacao or "Escala revisada pela chefia e encaminhada à DIVGP",
+            data_hora=agora
+        )
+        await session.commit()
+        return await GradeProvider.get_by_id(session, id)
+
+    @staticmethod
+    async def enviar_lote_divgp(
+        session: AsyncSession,
+        unidade_id: int,
+        mes: int,
+        ano: int,
+        login: str,
+        justificativa_lote: Optional[str] = None
+    ) -> int:
+        """
+        Encaminha em lote todas as escalas de uma UORG para a DIVGP ('Aguardando_DIVGP' — Aguardando DIVGP).
+        Registra quem revisou/encaminhou, data e hora e histórico de movimentações.
+        """
+        await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
+        agora = datetime.now()
+        stmt = select(Grade).where(
+            and_(
+                Grade.uorg_id == unidade_id,
+                Grade.mes == mes,
+                Grade.ano == ano,
+                Grade.status != "Publicada"
+            )
+        )
+        res = await session.execute(stmt)
+        grades_lote = res.scalars().all()
+        for g in grades_lote:
+            status_ant = g.status
+            g.status = "Aguardando_DIVGP"
+            g.login = login
+            g.revisado_por = login
+            g.data_revisao = agora
+            if not g.enviado_por:
+                g.enviado_por = login
+                g.data_envio = agora
+            await GradeProvider.registrar_movimentacao(
+                session=session,
+                grade=g,
+                status_anterior=status_ant,
+                status_novo="Aguardando_DIVGP",
+                acao="ENVIO_LOTE_DIVGP",
+                usuario=login,
+                justificativa=justificativa_lote or "Lote revisado pela chefia da unidade e encaminhado à DIVGP",
+                data_hora=agora
+            )
+        await session.commit()
+        return len(grades_lote)
+
+    @staticmethod
+    async def iniciar_analise_divgp(session: AsyncSession, id: int, login: str, observacao: Optional[str] = None) -> Optional[Grade]:
+        """
+        DIVGP inicia a análise da escala ('Em_Analise_DIVGP' — Em análise DIVGP).
+        """
+        grade = await GradeProvider.get_by_id(session, id)
+        if not grade:
+            return None
+        agora = datetime.now()
+        status_ant = grade.status
+        grade.status = "Em_Analise_DIVGP"
+        grade.login = login
+        if observacao:
+            grade.observacao = observacao
+        await GradeProvider.registrar_movimentacao(
+            session=session,
+            grade=grade,
+            status_anterior=status_ant,
+            status_novo="Em_Analise_DIVGP",
+            acao="INICIO_ANALISE_DIVGP",
+            usuario=login,
+            justificativa=observacao or "DIVGP iniciou a análise da escala",
+            data_hora=agora
+        )
+        await session.commit()
+        return await GradeProvider.get_by_id(session, id)
+
+    @staticmethod
+    async def aprovar_grade(session: AsyncSession, id: int, login: str, observacao: Optional[str] = None) -> Optional[Grade]:
+        """
+        DIVGP aprova a escala para publicação ('Aprovada' — Aprovada para publicação).
+        """
+        grade = await GradeProvider.get_by_id(session, id)
+        if not grade:
+            return None
+        agora = datetime.now()
+        status_ant = grade.status
+        grade.status = "Aprovada"
+        grade.login = login
+        grade.aprovado_por = login
+        grade.data_aprovacao = agora
+        if observacao:
+            grade.observacao = observacao
+        await GradeProvider.registrar_movimentacao(
+            session=session,
+            grade=grade,
+            status_anterior=status_ant,
+            status_novo="Aprovada",
+            acao="APROVACAO",
+            usuario=login,
+            justificativa=observacao or "Escala aprovada para publicação",
+            data_hora=agora
+        )
+        await session.commit()
+        return await GradeProvider.get_by_id(session, id)
+
+    @staticmethod
+    async def devolver_grade(session: AsyncSession, id: int, login: str, motivo: Optional[str] = None) -> Optional[Grade]:
+        """
+        Devolve a grade encaminhada para ajustes pela chefia local, registrando justificativa e histórico.
+        """
+        grade = await GradeProvider.get_by_id(session, id)
+        if not grade:
+            return None
+        agora = datetime.now()
+        status_ant = grade.status
+        grade.status = "Devolvida"
+        grade.login = login
+        grade.devolvido_por = login
+        grade.data_devolucao = agora
+        grade.justificativa_devolucao = motivo
+        if motivo:
+            grade.observacao = f"Devolvida por {login}: {motivo}"
+        await GradeProvider.registrar_movimentacao(
+            session=session,
+            grade=grade,
+            status_anterior=status_ant,
+            status_novo="Devolvida",
+            acao="DEVOLUCAO_CORRECAO",
+            usuario=login,
+            justificativa=motivo or "Devolvida para correção",
+            data_hora=agora
+        )
+        await session.commit()
+        return await GradeProvider.get_by_id(session, id)
+
+    @staticmethod
+    async def _criar_snapshot_versao_unidade(
+        session: AsyncSession,
+        unidade_id: int,
+        mes: int,
+        ano: int,
+        login: str,
+        motivo_republicacao: Optional[str] = None,
+        data_hora: Optional[datetime] = None
+    ) -> UnidadePublicacaoVersao:
+        """
+        Gera e persiste uma nova versão imutável de publicação da unidade (v1, v2, v3...),
+        preservando o snapshot completo das escalas publicadas para fins de histórico.
+        """
+        agora = data_hora or datetime.now()
+
+        # Obter nome da UORG e UORG Pai
+        stmt_uorg = select(Uorg).options(selectinload(Uorg.uorg_pai)).where(Uorg.id == unidade_id)
+        uorg_obj = (await session.execute(stmt_uorg)).scalars().first()
+        uorg_nome = uorg_obj.nome if uorg_obj else f"Unidade #{unidade_id}"
+        uorg_pai_nome = uorg_obj.uorg_pai.nome if (uorg_obj and uorg_obj.uorg_pai) else "Nível Raiz"
+
+        # Verificar última versão publicada desta unidade no mês/ano
+        stmt_max_ver = select(func.max(UnidadePublicacaoVersao.versao)).where(
+            and_(
+                UnidadePublicacaoVersao.uorg_id == unidade_id,
+                UnidadePublicacaoVersao.mes == mes,
+                UnidadePublicacaoVersao.ano == ano
+            )
+        )
+        max_ver = (await session.execute(stmt_max_ver)).scalar() or 0
+        nova_versao = int(max_ver) + 1
+        is_repub = nova_versao > 1
+
+        # Obter matriz atualizada da unidade para snapshot completo
+        rows_matrix = await GradeProvider.get_matrix_data(
+            session, unidade_id, mes, ano, incluir_subordinadas=False
+        )
+        escalas_snapshot = []
+        for r in rows_matrix:
+            if r.get("grade_id") and r.get("grade_status") == "Publicada":
+                dias_alocados = [
+                    {
+                        "dia": d["dia"],
+                        "sigla": d.get("sigla"),
+                        "descricao": d.get("descricao"),
+                        "horas": d.get("horas", 0.0),
+                        "is_ferias": d.get("is_ferias", False)
+                    }
+                    for d in (r.get("dias") or [])
+                    if d.get("sigla") or d.get("is_ferias")
+                ]
+                escalas_snapshot.append({
+                    "grade_id": r["grade_id"],
+                    "funcionario_id": r["funcionario_id"],
+                    "matricula": r["matricula"],
+                    "nome": r["nome"],
+                    "cargo": r["cargo"],
+                    "posto_nome": r.get("posto_nome", "Geral"),
+                    "carga_horaria_semanal": r.get("carga_horaria_semanal", 40),
+                    "carga_horaria_mensal_teto": r.get("carga_horaria_mensal_teto", 0),
+                    "total_horas_escaladas": r.get("total_horas_escaladas", 0),
+                    "status": r["grade_status"],
+                    "observacao": r.get("observacao"),
+                    "enviado_por": r.get("enviado_por"),
+                    "revisado_por": r.get("revisado_por"),
+                    "aprovado_por": r.get("aprovado_por"),
+                    "publicado_por": login,
+                    "versao": nova_versao,
+                    "dias": dias_alocados
+                })
+
+        # Atualizar versao_publicada nas grades publicadas da unidade
+        await session.execute(
             update(Grade)
             .where(
                 and_(
                     Grade.uorg_id == unidade_id,
                     Grade.mes == mes,
                     Grade.ano == ano,
-                    Grade.status != "Publicada"
+                    Grade.status == "Publicada"
                 )
             )
-            .values(status="Enviada_Superior", login=login)
+            .values(versao_publicada=nova_versao)
         )
-        result = await session.execute(stmt)
-        await session.commit()
-        return result.rowcount
+
+        snapshot_payload = {
+            "uorg_id": unidade_id,
+            "uorg_nome": uorg_nome,
+            "uorg_pai_nome": uorg_pai_nome,
+            "mes": mes,
+            "ano": ano,
+            "versao": nova_versao,
+            "is_republicacao": is_repub,
+            "publicado_por": login,
+            "data_publicacao": agora.isoformat(),
+            "motivo_republicacao": motivo_republicacao,
+            "total_colaboradores_unidade": len(rows_matrix),
+            "total_escalas_publicadas": len(escalas_snapshot),
+            "escalas": escalas_snapshot
+        }
+
+        versao_entry = UnidadePublicacaoVersao(
+            uorg_id=unidade_id,
+            uorg_nome=uorg_nome,
+            uorg_pai_nome=uorg_pai_nome,
+            mes=mes,
+            ano=ano,
+            versao=nova_versao,
+            is_republicacao=is_repub,
+            total_colaboradores_unidade=len(rows_matrix),
+            total_escalas_publicadas=len(escalas_snapshot),
+            publicado_por=login,
+            data_publicacao=agora,
+            motivo_republicacao=motivo_republicacao,
+            snapshot_json=json.dumps(snapshot_payload, ensure_ascii=False)
+        )
+        session.add(versao_entry)
+        await session.flush()
+        return versao_entry
 
     @staticmethod
-    async def devolver_grade(session: AsyncSession, id: int, login: str, motivo: Optional[str] = None) -> Optional[Grade]:
+    async def get_versoes_publicadas_unidade(
+        session: AsyncSession,
+        unidade_id: int,
+        mes: int,
+        ano: int
+    ) -> List[Dict[str, Any]]:
         """
-        Devolve a grade encaminhada para ajustes pela chefia local.
+        Retorna o histórico de todas as versões publicadas de uma unidade no mês/ano,
+        do mais recente para o mais antigo, incluindo as escalas preservadas em cada versão.
+        """
+        stmt = (
+            select(UnidadePublicacaoVersao)
+            .where(
+                and_(
+                    UnidadePublicacaoVersao.uorg_id == unidade_id,
+                    UnidadePublicacaoVersao.mes == mes,
+                    UnidadePublicacaoVersao.ano == ano
+                )
+            )
+            .order_by(UnidadePublicacaoVersao.versao.desc(), UnidadePublicacaoVersao.id.desc())
+        )
+        res = await session.execute(stmt)
+        versoes = res.scalars().all()
+        resultado = []
+        for v in versoes:
+            try:
+                snap = json.loads(v.snapshot_json) if v.snapshot_json else {}
+            except Exception:
+                snap = {}
+            resultado.append({
+                "id": v.id,
+                "uorg_id": v.uorg_id,
+                "uorg_nome": v.uorg_nome,
+                "uorg_pai_nome": v.uorg_pai_nome,
+                "mes": v.mes,
+                "ano": v.ano,
+                "versao": v.versao,
+                "is_republicacao": bool(v.is_republicacao),
+                "total_colaboradores_unidade": v.total_colaboradores_unidade,
+                "total_escalas_publicadas": v.total_escalas_publicadas,
+                "publicado_por": v.publicado_por,
+                "data_publicacao": v.data_publicacao.isoformat() if v.data_publicacao else None,
+                "motivo_republicacao": v.motivo_republicacao,
+                "escalas": snap.get("escalas", [])
+            })
+        return resultado
+
+    @staticmethod
+    async def get_versao_publicada_by_id(
+        session: AsyncSession,
+        versao_id: int
+    ) -> Optional[Dict[str, Any]]:
+        stmt = select(UnidadePublicacaoVersao).where(UnidadePublicacaoVersao.id == versao_id)
+        v = (await session.execute(stmt)).scalars().first()
+        if not v:
+            return None
+        try:
+            snap = json.loads(v.snapshot_json) if v.snapshot_json else {}
+        except Exception:
+            snap = {}
+        return {
+            "id": v.id,
+            "uorg_id": v.uorg_id,
+            "uorg_nome": v.uorg_nome,
+            "uorg_pai_nome": v.uorg_pai_nome,
+            "mes": v.mes,
+            "ano": v.ano,
+            "versao": v.versao,
+            "is_republicacao": bool(v.is_republicacao),
+            "total_colaboradores_unidade": v.total_colaboradores_unidade,
+            "total_escalas_publicadas": v.total_escalas_publicadas,
+            "publicado_por": v.publicado_por,
+            "data_publicacao": v.data_publicacao.isoformat() if v.data_publicacao else None,
+            "motivo_republicacao": v.motivo_republicacao,
+            "escalas": snap.get("escalas", [])
+        }
+
+    @staticmethod
+    async def reabrir_unidade_para_correcao(
+        session: AsyncSession,
+        unidade_id: int,
+        mes: int,
+        ano: int,
+        login: str,
+        motivo: Optional[str] = None
+    ) -> int:
+        """
+        Reabre as escalas publicadas de uma unidade para permitir correção e posterior republicação,
+        preservando integralmente a versão publicada anterior no histórico (unidade_publicacao_versoes).
+        """
+        agora = datetime.now()
+        stmt = select(Grade).where(
+            and_(
+                Grade.uorg_id == unidade_id,
+                Grade.mes == mes,
+                Grade.ano == ano,
+                Grade.status == "Publicada"
+            )
+        )
+        grades_pub = (await session.execute(stmt)).scalars().all()
+        for g in grades_pub:
+            status_ant = g.status
+            g.status = "Em_Analise_DIVGP"
+            g.login = login
+            await GradeProvider.registrar_movimentacao(
+                session=session,
+                grade=g,
+                status_anterior=status_ant,
+                status_novo="Em_Analise_DIVGP",
+                acao="REABERTURA_UNIDADE_CORRECAO",
+                usuario=login,
+                justificativa=motivo or "Unidade reaberta pela DIVGP para correção e posterior republicação (versão anterior preservada no histórico)",
+                data_hora=agora
+            )
+        await session.commit()
+        return len(grades_pub)
+
+    @staticmethod
+    async def publish_grade(session: AsyncSession, id: int, login: str, motivo_republicacao: Optional[str] = None) -> Optional[Grade]:
+        """
+        Publica (ou republica após correção) uma grade individual, gerando snapshot de versão da unidade
+        e preservando a versão anterior no histórico.
         """
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             return None
-        grade.status = "Devolvida"
-        grade.login = login
-        if motivo:
-            grade.observacao = f"Devolvida por {login}: {motivo}"
-        await session.commit()
-        return await GradeProvider.get_by_id(session, id)
-
-    @staticmethod
-    async def publish_grade(session: AsyncSession, id: int, login: str) -> Optional[Grade]:
-        """
-        Publica uma grade individual, tornando-a visível para a DIVGP.
-        """
-        grade = await GradeProvider.get_by_id(session, id)
-        if not grade:
-            return None
+        agora = datetime.now()
+        status_ant = grade.status
+        ja_teve_versao = bool(grade.versao_publicada and grade.versao_publicada > 0)
         grade.status = "Publicada"
         grade.login = login
+        grade.publicado_por = login
+        grade.data_publicacao = agora
+        if not grade.aprovado_por:
+            grade.aprovado_por = login
+            grade.data_aprovacao = agora
+        await session.flush()
+
+        versao_obj = await GradeProvider._criar_snapshot_versao_unidade(
+            session=session,
+            unidade_id=grade.uorg_id,
+            mes=grade.mes,
+            ano=grade.ano,
+            login=login,
+            motivo_republicacao=motivo_republicacao or ("Republicação após correção" if ja_teve_versao else "Publicação individual na unidade"),
+            data_hora=agora
+        )
+        acao_mov = "REPUBLICACAO" if versao_obj.is_republicacao else "PUBLICACAO"
+        await GradeProvider.registrar_movimentacao(
+            session=session,
+            grade=grade,
+            status_anterior=status_ant,
+            status_novo="Publicada",
+            acao=acao_mov,
+            usuario=login,
+            justificativa=f"Escala publicada (Versão v{versao_obj.versao} da unidade){': ' + motivo_republicacao if motivo_republicacao else ''}",
+            data_hora=agora
+        )
         await session.commit()
         return await GradeProvider.get_by_id(session, id)
 
@@ -813,27 +1651,450 @@ class GradeProvider:
         unidade_id: int,
         mes: int,
         ano: int,
-        login: str
-    ) -> int:
+        login: str,
+        justificativa_lote: Optional[str] = None
+    ) -> Dict[str, Any]:
         """
-        Publica todas as grades de uma unidade no mês/ano de referência em lote para a DIVGP.
+        Publica (ou republica após correção) uma unidade individualmente para consulta,
+        sem necessidade de aguardar a conclusão de outras unidades, preservando a versão anterior
+        em unidade_publicacao_versoes.
         """
         # Materializa eventuais colaboradores de férias sem grade antes da publicação em lote
         await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
+        agora = datetime.now()
+        stmt = select(Grade).where(
+            and_(
+                Grade.uorg_id == unidade_id,
+                Grade.mes == mes,
+                Grade.ano == ano
+            )
+        )
+        res = await session.execute(stmt)
+        grades_lote = res.scalars().all()
+        for g in grades_lote:
+            g._status_ant_temp = g.status
+            g.status = "Publicada"
+            g.login = login
+            g.publicado_por = login
+            g.data_publicacao = agora
+            if not g.aprovado_por:
+                g.aprovado_por = login
+                g.data_aprovacao = agora
+        await session.flush()
+
+        versao_obj = await GradeProvider._criar_snapshot_versao_unidade(
+            session=session,
+            unidade_id=unidade_id,
+            mes=mes,
+            ano=ano,
+            login=login,
+            motivo_republicacao=justificativa_lote,
+            data_hora=agora
+        )
+
+        acao_mov = "REPUBLICACAO_UNIDADE" if versao_obj.is_republicacao else "PUBLICACAO_UNIDADE"
+        texto_padrao = (
+            f"Republicação da unidade (Versão v{versao_obj.versao}) após correção — versão anterior v{versao_obj.versao - 1} preservada no histórico"
+            if versao_obj.is_republicacao
+            else f"Publicação independente da unidade (Versão v{versao_obj.versao})"
+        )
+        justif_final = f"{texto_padrao}{': ' + justificativa_lote if justificativa_lote else ''}"
+
+        for g in grades_lote:
+            status_ant = getattr(g, "_status_ant_temp", "Aprovada")
+            await GradeProvider.registrar_movimentacao(
+                session=session,
+                grade=g,
+                status_anterior=status_ant,
+                status_novo="Publicada",
+                acao=acao_mov,
+                usuario=login,
+                justificativa=justif_final,
+                data_hora=agora
+            )
+        await session.commit()
+        return {
+            "total": len(grades_lote),
+            "versao": versao_obj.versao,
+            "versao_id": versao_obj.id,
+            "is_republicacao": bool(versao_obj.is_republicacao),
+            "uorg_id": unidade_id,
+            "uorg_nome": versao_obj.uorg_nome,
+            "publicado_por": login,
+            "data_publicacao": agora.isoformat()
+        }
+
+    @staticmethod
+    async def get_opcoes_consulta_publica(session: AsyncSession) -> Dict[str, Any]:
+        """
+        Retorna as opções públicas de filtro (Unidades/UORGs, Postos de Serviço, Cargos,
+        Escalas/Legendas e Competências com escalas publicadas) para a página de Consulta Pública.
+        """
+        from src.models.legenda import Legenda
+
+        stmt_uorgs = select(Uorg).options(selectinload(Uorg.uorg_pai)).order_by(Uorg.nome)
+        uorgs = (await session.execute(stmt_uorgs)).scalars().all()
+
+        stmt_postos = select(Posto).order_by(Posto.nome)
+        postos = (await session.execute(stmt_postos)).scalars().all()
+
+        stmt_cargos = select(Cargo).order_by(Cargo.nome)
+        cargos = (await session.execute(stmt_cargos)).scalars().all()
+
+        stmt_escalas = select(Escala).order_by(Escala.sigla)
+        escalas = (await session.execute(stmt_escalas)).scalars().all()
+
+        stmt_legendas = select(Legenda).order_by(Legenda.sigla)
+        legendas = (await session.execute(stmt_legendas)).scalars().all()
+
+        # Competências (mês/ano) e unidades que já possuem escalas publicadas
+        stmt_pub_info = (
+            select(Grade.uorg_id, Grade.posto_id, Grade.mes, Grade.ano, func.count(Grade.id))
+            .where(Grade.status == "Publicada")
+            .group_by(Grade.uorg_id, Grade.posto_id, Grade.mes, Grade.ano)
+        )
+        res_pub = (await session.execute(stmt_pub_info)).all()
+
+        uorgs_com_pub = set()
+        postos_com_pub = set()
+        competencias_map: Dict[tuple, int] = {}
+        for u_id, p_id, m_val, a_val, qtd in res_pub:
+            if u_id:
+                uorgs_com_pub.add(u_id)
+            if p_id:
+                postos_com_pub.add(p_id)
+            chave = (int(m_val), int(a_val))
+            competencias_map[chave] = competencias_map.get(chave, 0) + int(qtd)
+
+        competencias_publicadas = [
+            {"mes": k[0], "ano": k[1], "total_publicadas": v}
+            for k, v in sorted(competencias_map.items(), key=lambda item: (item[0][1], item[0][0]), reverse=True)
+        ]
+
+        return {
+            "unidades": [
+                {
+                    "id": u.id,
+                    "nome": u.nome,
+                    "sigla": getattr(u, "sigla", None),
+                    "uorg_pai_id": u.uorg_pai_id,
+                    "uorg_pai_nome": u.uorg_pai.nome if u.uorg_pai else "HC-UFPE",
+                    "possui_publicadas": (u.id in uorgs_com_pub)
+                }
+                for u in uorgs
+            ],
+            "postos": [
+                {
+                    "id": p.id,
+                    "nome": p.nome,
+                    "uorg_id": p.uorg_id or p.unidade_id,
+                    "possui_publicadas": (p.id in postos_com_pub)
+                }
+                for p in postos
+            ],
+            "cargos": [
+                {"id": c.id, "nome": c.nome}
+                for c in cargos
+            ],
+            "escalas": [
+                {
+                    "id": e.id,
+                    "codigo": e.codigo,
+                    "sigla": e.sigla,
+                    "descricao": e.descricao,
+                    "inicio_jornada": e.inicio_jornada.strftime("%H:%M") if e.inicio_jornada else None,
+                    "fim_jornada": e.fim_jornada.strftime("%H:%M") if e.fim_jornada else None
+                }
+                for e in escalas
+            ],
+            "legendas": [
+                {
+                    "id": l.id,
+                    "sigla": l.sigla,
+                    "nome": l.nome,
+                    "descricao": l.descricao
+                }
+                for l in legendas
+            ],
+            "competencias_publicadas": competencias_publicadas
+        }
+
+    @staticmethod
+    async def get_consulta_publica_escalas(
+        session: AsyncSession,
+        mes: int,
+        ano: int,
+        unidade_id: Optional[int] = None,
+        posto_id: Optional[int] = None,
+        cargo_id: Optional[int] = None,
+        search_term: Optional[str] = None,
+        incluir_subordinadas: bool = True
+    ) -> Dict[str, Any]:
+        """
+        Consulta pública de escalas: retorna EXCLUSIVAMENTE escalas com status == 'Publicada'.
+        Garante que nenhuma escala em elaboração, revisão, análise ou devolvida seja exposta.
+        """
+        rows = await GradeProvider.get_matrix_data(
+            session=session,
+            unidade_id=unidade_id,
+            mes=mes,
+            ano=ano,
+            cargo_id=cargo_id,
+            search_term=search_term,
+            status_filter="Publicada",
+            apenas_publicadas=True,
+            posto_id=posto_id,
+            incluir_subordinadas=incluir_subordinadas
+        )
+
+        # Filtro extra de segurança (Defense-in-Depth): somente registros com grade_id e grade_status == 'Publicada'
+        publicadas_rows = [
+            r for r in rows
+            if r.get("grade_id") is not None and r.get("grade_status") == "Publicada"
+        ]
+
+        # Enriquecer com nome da unidade
+        uorgs_ids = list({r.get("uorg_id") or r.get("unidade_id") for r in publicadas_rows if (r.get("uorg_id") or r.get("unidade_id"))})
+        uorgs_map: Dict[int, Dict[str, str]] = {}
+        if uorgs_ids:
+            stmt_u = select(Uorg).options(selectinload(Uorg.uorg_pai)).where(Uorg.id.in_(uorgs_ids))
+            for u_obj in (await session.execute(stmt_u)).scalars().all():
+                uorgs_map[u_obj.id] = {
+                    "uorg_nome": u_obj.nome,
+                    "uorg_pai_nome": u_obj.uorg_pai.nome if u_obj.uorg_pai else "HC-UFPE"
+                }
+
+        for r in publicadas_rows:
+            uid = r.get("uorg_id") or r.get("unidade_id")
+            info_u = uorgs_map.get(uid, {})
+            r["unidade_nome"] = info_u.get("uorg_nome", "Unidade Hospitalar")
+            r["uorg_pai_nome"] = info_u.get("uorg_pai_nome", "HC-UFPE")
+            # Ocultar turnos de outras unidades caso a outra grade não esteja publicada (apenas_publicadas=True já filtra em get_matrix_data)
+
+        # Buscar versões publicadas da unidade selecionada (ou geral do mês/ano)
+        versoes_query = select(UnidadePublicacaoVersao).where(
+            and_(
+                UnidadePublicacaoVersao.mes == mes,
+                UnidadePublicacaoVersao.ano == ano
+            )
+        )
+        if unidade_id:
+            versoes_query = versoes_query.where(UnidadePublicacaoVersao.uorg_id == unidade_id)
+        versoes_query = versoes_query.order_by(
+            UnidadePublicacaoVersao.data_publicacao.desc(),
+            UnidadePublicacaoVersao.versao.desc()
+        )
+        versoes_objs = (await session.execute(versoes_query)).scalars().all()
+        versoes_resumo = [
+            {
+                "id": v.id,
+                "uorg_id": v.uorg_id,
+                "uorg_nome": v.uorg_nome,
+                "uorg_pai_nome": v.uorg_pai_nome,
+                "mes": v.mes,
+                "ano": v.ano,
+                "versao": v.versao,
+                "is_republicacao": bool(v.is_republicacao),
+                "total_escalas_publicadas": v.total_escalas_publicadas,
+                "publicado_por": v.publicado_por,
+                "data_publicacao": v.data_publicacao.isoformat() if v.data_publicacao else None,
+                "motivo_republicacao": v.motivo_republicacao
+            }
+            for v in versoes_objs
+        ]
+
+        return {
+            "mes": mes,
+            "ano": ano,
+            "unidade_id": unidade_id,
+            "posto_id": posto_id,
+            "total_publicadas": len(publicadas_rows),
+            "escalas": publicadas_rows,
+            "versoes_publicadas": versoes_resumo
+        }
+
+    @staticmethod
+    async def get_consulta_publica_historico_colaborador_ou_unidade(
+        session: AsyncSession,
+        unidade_id: Optional[int] = None,
+        posto_id: Optional[int] = None,
+        search_term: Optional[str] = None,
+        ano: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Lista o histórico de escalas publicadas (incluindo meses/anos anteriores) e versões publicadas,
+        filtrando exclusivamente escalas com status == 'Publicada'.
+        """
         stmt = (
-            update(Grade)
-            .where(
-                and_(
-                    Grade.uorg_id == unidade_id,
-                    Grade.mes == mes,
-                    Grade.ano == ano
+            select(Grade, Funcionario, Uorg, Posto, Cargo)
+            .join(Funcionario, Funcionario.id == Grade.funcionario_id)
+            .outerjoin(Uorg, Uorg.id == Grade.uorg_id)
+            .outerjoin(Posto, Posto.id == Grade.posto_id)
+            .outerjoin(Cargo, Cargo.id == Funcionario.cargo_id)
+            .where(Grade.status == "Publicada")
+        )
+        if unidade_id:
+            stmt = stmt.where(Grade.uorg_id == unidade_id)
+        if posto_id:
+            stmt = stmt.where(Grade.posto_id == posto_id)
+        if ano:
+            stmt = stmt.where(Grade.ano == ano)
+        if search_term and search_term.strip():
+            term = f"%{search_term.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Funcionario.nome.ilike(term),
+                    Funcionario.matricula.ilike(term)
                 )
             )
-            .values(status="Publicada", login=login)
+        stmt = stmt.order_by(Grade.ano.desc(), Grade.mes.desc(), Funcionario.nome.asc()).limit(200)
+        res = await session.execute(stmt)
+        historico = []
+        for g, f, u, p, c in res.all():
+            historico.append({
+                "grade_id": g.id,
+                "funcionario_id": f.id,
+                "matricula": f.matricula,
+                "nome": f.nome,
+                "cargo": c.nome if c else "-",
+                "unidade_id": u.id if u else g.uorg_id,
+                "unidade_nome": u.nome if u else f"Unidade #{g.uorg_id}",
+                "posto_id": p.id if p else None,
+                "posto_nome": p.nome if p else "Geral",
+                "mes": g.mes,
+                "ano": g.ano,
+                "status": "Publicada",
+                "versao_publicada": g.versao_publicada or 1,
+                "publicado_por": g.publicado_por or g.login,
+                "data_publicacao": (g.data_publicacao or g.data_alteracao).isoformat() if (g.data_publicacao or g.data_alteracao) else None
+            })
+        return historico
+
+    @staticmethod
+    async def get_historico_escalas_publicadas_unidades(
+        session: AsyncSession,
+        unidade_id: Optional[int] = None,
+        mes: Optional[int] = None,
+        ano: Optional[int] = None,
+        search_unidade: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Retorna o histórico estruturado de escalas publicadas por Unidade e Competência (Mês/Ano),
+        permitindo consulta dos meses anteriores no formato:
+        Unidade | Competência (ex: Dezembro/2026) | Versão (1, 2...) | Publicação (Publicada / Republicada).
+        Combina os registros versionados de UnidadePublicacaoVersao com eventuais grades publicadas legadas.
+        """
+        meses_nomes = [
+            "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+            "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+        ]
+
+        stmt_ver = select(UnidadePublicacaoVersao)
+        if unidade_id:
+            stmt_ver = stmt_ver.where(UnidadePublicacaoVersao.uorg_id == unidade_id)
+        if mes:
+            stmt_ver = stmt_ver.where(UnidadePublicacaoVersao.mes == mes)
+        if ano:
+            stmt_ver = stmt_ver.where(UnidadePublicacaoVersao.ano == ano)
+        stmt_ver = stmt_ver.order_by(
+            UnidadePublicacaoVersao.ano.desc(),
+            UnidadePublicacaoVersao.mes.desc(),
+            UnidadePublicacaoVersao.uorg_nome.asc(),
+            UnidadePublicacaoVersao.versao.desc()
         )
-        result = await session.execute(stmt)
-        await session.commit()
-        return result.rowcount
+        versoes_db = (await session.execute(stmt_ver)).scalars().all()
+
+        chaves_cobertas = set()
+        itens_historico: List[Dict[str, Any]] = []
+
+        for v in versoes_db:
+            if search_unidade and search_unidade.strip():
+                if search_unidade.strip().lower() not in (v.uorg_nome or "").lower():
+                    continue
+            chaves_cobertas.add((v.uorg_id, v.mes, v.ano))
+            m_nome = meses_nomes[v.mes - 1] if 1 <= v.mes <= 12 else str(v.mes)
+            status_pub = "Republicada" if (v.is_republicacao or (v.versao and v.versao > 1)) else "Publicada"
+            itens_historico.append({
+                "id": f"ver-{v.id}",
+                "versao_id": v.id,
+                "unidade_id": v.uorg_id,
+                "unidade": v.uorg_nome,
+                "uorg_pai_nome": v.uorg_pai_nome or "HC-UFPE",
+                "mes": v.mes,
+                "ano": v.ano,
+                "competencia": f"{m_nome}/{v.ano}",
+                "versao": v.versao or 1,
+                "publicacao": status_pub,
+                "is_republicacao": bool(v.is_republicacao or (v.versao and v.versao > 1)),
+                "total_escalas_publicadas": v.total_escalas_publicadas,
+                "total_colaboradores_unidade": v.total_colaboradores_unidade,
+                "publicado_por": v.publicado_por,
+                "data_publicacao": v.data_publicacao.isoformat() if v.data_publicacao else None,
+                "motivo_republicacao": v.motivo_republicacao,
+                "possui_snapshot": True
+            })
+
+        # Complementar com agrupamentos de grades publicadas em meses que não tinham registro em UnidadePublicacaoVersao
+        stmt_g = (
+            select(
+                Grade.uorg_id,
+                Uorg.nome,
+                Grade.mes,
+                Grade.ano,
+                func.max(Grade.versao_publicada),
+                func.count(Grade.id),
+                func.max(Grade.publicado_por),
+                func.max(Grade.login),
+                func.max(Grade.data_publicacao),
+                func.max(Grade.data_alteracao)
+            )
+            .outerjoin(Uorg, Uorg.id == Grade.uorg_id)
+            .where(Grade.status == "Publicada")
+            .group_by(Grade.uorg_id, Uorg.nome, Grade.mes, Grade.ano)
+        )
+        if unidade_id:
+            stmt_g = stmt_g.where(Grade.uorg_id == unidade_id)
+        if mes:
+            stmt_g = stmt_g.where(Grade.mes == mes)
+        if ano:
+            stmt_g = stmt_g.where(Grade.ano == ano)
+
+        for row in (await session.execute(stmt_g)).all():
+            u_id, u_nome, m_val, a_val, max_ver, qtd_grades, pub_por, login_fallback, dt_pub, dt_alt = row
+            if (u_id, m_val, a_val) in chaves_cobertas:
+                continue
+            nome_resolvido = u_nome or f"Unidade #{u_id}"
+            if search_unidade and search_unidade.strip():
+                if search_unidade.strip().lower() not in nome_resolvido.lower():
+                    continue
+            ver_num = int(max_ver) if (max_ver and int(max_ver) > 0) else 1
+            m_nome = meses_nomes[m_val - 1] if 1 <= m_val <= 12 else str(m_val)
+            status_pub = "Republicada" if ver_num > 1 else "Publicada"
+            dt_final = dt_pub or dt_alt
+            itens_historico.append({
+                "id": f"grp-{u_id}-{m_val}-{a_val}",
+                "versao_id": None,
+                "unidade_id": u_id,
+                "unidade": nome_resolvido,
+                "uorg_pai_nome": "HC-UFPE",
+                "mes": m_val,
+                "ano": a_val,
+                "competencia": f"{m_nome}/{a_val}",
+                "versao": ver_num,
+                "publicacao": status_pub,
+                "is_republicacao": ver_num > 1,
+                "total_escalas_publicadas": int(qtd_grades or 0),
+                "total_colaboradores_unidade": int(qtd_grades or 0),
+                "publicado_por": pub_por or login_fallback or "DIVGP",
+                "data_publicacao": dt_final.isoformat() if hasattr(dt_final, "isoformat") else (str(dt_final) if dt_final else None),
+                "motivo_republicacao": None,
+                "possui_snapshot": False
+            })
+
+        itens_historico.sort(
+            key=lambda x: (-int(x["ano"]), -int(x["mes"]), (x["unidade"] or "").lower(), -int(x["versao"]))
+        )
+        return itens_historico
 
     @staticmethod
     async def get_indicators(
@@ -976,7 +2237,8 @@ class GradeProvider:
         return {
             "total_colaboradores": total_colaboradores,
             "total_ferias": total_ferias,
-            "total_multiplas_lotacoes": total_multiplas
+            "total_multiplas_lotacoes": total_multiplas,
+            "total_inconsistencias": 0
         }
 
     @staticmethod
@@ -989,6 +2251,20 @@ class GradeProvider:
         grade_data["login"] = login
         if "unidade_id" in grade_data and "uorg_id" not in grade_data:
             grade_data["uorg_id"] = grade_data.pop("unidade_id")
+        status_novo = grade_data.get("status", "Rascunho")
+        agora = datetime.now()
+        if status_novo in ("Enviada_Superior", "Enviada", "Aguardando_Revisao"):
+            grade_data["enviado_por"] = login
+            grade_data["data_envio"] = agora
+        elif status_novo in ("Em_Revisao", "Aguardando_DIVGP"):
+            grade_data["revisado_por"] = login
+            grade_data["data_revisao"] = agora
+        elif status_novo == "Aprovada":
+            grade_data["aprovado_por"] = login
+            grade_data["data_aprovacao"] = agora
+        elif status_novo == "Publicada":
+            grade_data["publicado_por"] = login
+            grade_data["data_publicacao"] = agora
         nova_grade = Grade(**grade_data)
         for d in dias_data:
             nova_grade.dias.append(GradeDia(
@@ -998,6 +2274,17 @@ class GradeProvider:
                 descricao=d.get("descricao")
             ))
         session.add(nova_grade)
+        await session.flush()
+        await GradeProvider.registrar_movimentacao(
+            session=session,
+            grade=nova_grade,
+            status_anterior=None,
+            status_novo=status_novo,
+            acao="CRIACAO_ESCALA",
+            usuario=login,
+            justificativa=nova_grade.observacao or "Escala criada",
+            data_hora=agora
+        )
         await session.commit()
         return await GradeProvider.get_by_id(session, nova_grade.id)
 
@@ -1013,12 +2300,45 @@ class GradeProvider:
         if not grade:
             return None
 
+        status_ant = grade.status
+        agora = datetime.now()
         grade.login = login
         if "unidade_id" in grade_data and "uorg_id" not in grade_data:
             grade_data["uorg_id"] = grade_data.pop("unidade_id")
         for key, value in grade_data.items():
             if hasattr(grade, key):
                 setattr(grade, key, value)
+
+        status_novo = grade.status
+        if status_novo != status_ant:
+            if status_novo in ("Enviada_Superior", "Enviada", "Aguardando_Revisao"):
+                grade.enviado_por = login
+                grade.data_envio = agora
+            elif status_novo in ("Em_Revisao", "Aguardando_DIVGP"):
+                grade.revisado_por = login
+                grade.data_revisao = agora
+            elif status_novo == "Aprovada":
+                grade.aprovado_por = login
+                grade.data_aprovacao = agora
+            elif status_novo == "Publicada":
+                grade.publicado_por = login
+                grade.data_publicacao = agora
+            elif status_novo in ("Devolvida", "Devolvida_Correcao"):
+                grade.devolvido_por = login
+                grade.data_devolucao = agora
+                if grade.observacao:
+                    grade.justificativa_devolucao = grade.observacao
+
+            await GradeProvider.registrar_movimentacao(
+                session=session,
+                grade=grade,
+                status_anterior=status_ant,
+                status_novo=status_novo,
+                acao="ALTERACAO_STATUS",
+                usuario=login,
+                justificativa=grade.observacao or f"Status alterado de {status_ant} para {status_novo}",
+                data_hora=agora
+            )
 
         if dias_data is not None:
             await session.execute(delete(GradeDia).where(GradeDia.grade_id == id))
@@ -1153,12 +2473,18 @@ class GradeProvider:
                 for dia_num in range(1, target_last_day + 1):
                     dia_date = date(target_ano, target_mes, dia_num)
 
-                    # Se o dia no mês destino for feriado, NÃO copia escala de trabalho para ele
-                    if dia_num in feriados_alvo_dias:
+                    # Se o colaborador estiver de férias nesse dia no mês destino, insere 'FE' e bloqueia cópia de escala de trabalho
+                    if any(ff.data_inicio <= dia_date <= ff.data_fim for ff in func_ferias_list):
+                        dias_para_inserir.append({
+                            "dia": dia_num,
+                            "escala_id": None,
+                            "legenda_sigla": "FE",
+                            "descricao": "Férias"
+                        })
                         continue
 
-                    # Se o colaborador estiver de férias nesse dia no mês destino, NÃO copia
-                    if any(ff.data_inicio <= dia_date <= ff.data_fim for ff in func_ferias_list):
+                    # Se o dia no mês destino for feriado, NÃO copia escala de trabalho para ele
+                    if dia_num in feriados_alvo_dias:
                         continue
 
                     src_dia = source_dias.get(dia_num)
@@ -1232,12 +2558,18 @@ class GradeProvider:
             for dia_num in range(1, target_last_day + 1):
                 dia_date = date(target_ano, target_mes, dia_num)
 
-                # Se o dia no mês destino for feriado, NÃO copia
-                if dia_num in feriados_alvo_dias:
+                # Se o colaborador estiver de férias nesse dia no mês destino, insere 'FE' e bloqueia cópia de escala de trabalho
+                if any(ff.data_inicio <= dia_date <= ff.data_fim for ff in func_ferias_list):
+                    dias_para_inserir.append({
+                        "dia": dia_num,
+                        "escala_id": None,
+                        "legenda_sigla": "FE",
+                        "descricao": "Férias"
+                    })
                     continue
 
-                # Se o colaborador estiver de férias nesse dia no mês destino, NÃO copia
-                if any(ff.data_inicio <= dia_date <= ff.data_fim for ff in func_ferias_list):
+                # Se o dia no mês destino for feriado, NÃO copia
+                if dia_num in feriados_alvo_dias:
                     continue
 
                 src_dia = source_dias.get(dia_num)

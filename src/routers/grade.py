@@ -13,6 +13,12 @@ router = APIRouter(
     dependencies=[Depends(auth_handler.decode_token)]
 )
 
+# Roteador público (sem exigência de login) que expõe EXCLUSIVAMENTE escalas com status == 'Publicada'
+public_router = APIRouter(
+    prefix="/api/consulta-publica",
+    tags=["Consulta Pública de Escalas"]
+)
+
 # --- Schemas ---
 class GradeDiaBase(BaseModel):
     dia: int
@@ -48,11 +54,40 @@ class GradeUpdate(BaseModel):
     permitir_excedente: bool = False
     dias: Optional[List[GradeDiaCreate]] = None
 
+class GradeMovimentacaoResponse(BaseModel):
+    id: int
+    grade_id: int
+    uorg_id: Optional[int] = None
+    mes: Optional[int] = None
+    ano: Optional[int] = None
+    funcionario_nome: Optional[str] = None
+    funcionario_matricula: Optional[str] = None
+    status_anterior: Optional[str] = None
+    status_novo: str
+    acao: str
+    usuario: str
+    justificativa: Optional[str] = None
+    data_hora: Optional[datetime] = None
+    model_config = ConfigDict(from_attributes=True)
+
 class GradeResponse(GradeBase):
     id: int
     login: Optional[str] = ""
     data_alteracao: Optional[datetime] = None
+    enviado_por: Optional[str] = None
+    data_envio: Optional[datetime] = None
+    revisado_por: Optional[str] = None
+    data_revisao: Optional[datetime] = None
+    aprovado_por: Optional[str] = None
+    data_aprovacao: Optional[datetime] = None
+    publicado_por: Optional[str] = None
+    data_publicacao: Optional[datetime] = None
+    versao_publicada: Optional[int] = 0
+    devolvido_por: Optional[str] = None
+    data_devolucao: Optional[datetime] = None
+    justificativa_devolucao: Optional[str] = None
     dias: List[GradeDiaResponse] = []
+    movimentacoes: List[GradeMovimentacaoResponse] = []
     model_config = ConfigDict(from_attributes=True)
 
 class LotacaoItemInfo(BaseModel):
@@ -74,6 +109,16 @@ class DiaMatrixItem(BaseModel):
     outra_unidade_nome: Optional[str] = None
     is_outra_unidade: bool = False
 
+class FeriasPeriodoMatrixItem(BaseModel):
+    id: int
+    data_inicio: str
+    data_fim: str
+    origem_dados: Optional[str] = "CADASTRO_DIVGP"
+    lote_importacao: Optional[str] = None
+    observacao: Optional[str] = None
+    login: Optional[str] = None
+    data_alteracao: Optional[str] = None
+
 class GradeMatrixItemResponse(BaseModel):
     funcionario_id: int
     matricula: str
@@ -93,21 +138,39 @@ class GradeMatrixItemResponse(BaseModel):
     horas_excedentes: float = 0.0
     saldo_horas: float = 0.0
     ultrapassou_carga_horaria: bool = False
+    incompleta_carga_horaria: bool = False
+    tem_inconsistencia: bool = False
+    tipo_inconsistencia: Optional[str] = None
+    tem_justificativa: bool = False
     has_multiple_lotacoes: bool = False
     total_lotacoes: int = 1
     lotacoes_info: List[LotacaoItemInfo] = []
     is_ferias_mes: bool = False
+    ferias_periodos: List[FeriasPeriodoMatrixItem] = []
     is_diarista: bool = False
     grade_id: Optional[int] = None
     grade_status: str
     is_bloqueada: bool = False
     observacao: Optional[str] = None
+    enviado_por: Optional[str] = None
+    data_envio: Optional[str] = None
+    revisado_por: Optional[str] = None
+    data_revisao: Optional[str] = None
+    aprovado_por: Optional[str] = None
+    data_aprovacao: Optional[str] = None
+    publicado_por: Optional[str] = None
+    data_publicacao: Optional[str] = None
+    versao_publicada: Optional[int] = 0
+    devolvido_por: Optional[str] = None
+    data_devolucao: Optional[str] = None
+    justificativa_devolucao: Optional[str] = None
     dias: List[DiaMatrixItem]
 
 class GradeIndicatorsResponse(BaseModel):
     total_colaboradores: int
     total_ferias: int
     total_multiplas_lotacoes: int
+    total_inconsistencias: int = 0
 
 class GradeCopyRequest(BaseModel):
     source_func_id: Optional[int] = None
@@ -127,12 +190,22 @@ class GradeDevolverRequest(BaseModel):
 class GradeEnviarSuperiorRequest(BaseModel):
     observacao: Optional[str] = None
 
+class GradeEnvioLoteRequest(BaseModel):
+    forcar_envio_incompleto: bool = False
+    justificativa_lote: Optional[str] = None
+
 
 # --- Dependência de Usuário e Papel ---
 def get_current_user_info(current_user: dict = Depends(auth_handler.decode_token)) -> dict:
     username = current_user.get("sub") or current_user.get("username") or "user"
     groups = current_user.get("groups", [])
-    is_admin = ("GLO-SEC-HCPE-SETISD" in groups) or (username == "admin") or ("DIVGP." in groups)
+    is_admin = (
+        ("GLO-SEC-HCPE-SETISD" in groups)
+        or ("DIVGP" in groups)
+        or ("DIVGP." in groups)
+        or ("DIGP" in groups)
+        or (username in ["admin", "root"])
+    )
     return {
         "username": username,
         "groups": groups,
@@ -194,6 +267,121 @@ async def get_indicators(
     )
 
 
+@router.get("/resumo-lote")
+async def get_resumo_lote(
+    unidade_id: int = Query(..., description="ID da Unidade/UORG"),
+    mes: int = Query(..., ge=1, le=12, description="Mês"),
+    ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Retorna diagnóstico completo do conjunto de escalas da unidade antes do envio por lote
+    (escalas prontas, colaboradores sem escala preenchida, divergências de carga horária e devolvidas).
+    """
+    return await GradeController.get_resumo_lote(session, unidade_id, mes, ano)
+
+
+@router.get("/historico-lote")
+async def get_historico_lote_unidade(
+    unidade_id: int = Query(..., description="ID da Unidade/UORG"),
+    mes: int = Query(..., ge=1, le=12, description="Mês"),
+    ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Retorna o histórico cronológico das movimentações do conjunto de escalas de uma unidade.
+    """
+    return await GradeController.get_historico_lote_unidade(session, unidade_id, mes, ano)
+
+
+@router.get("/versoes-publicadas")
+async def get_versoes_publicadas_unidade(
+    unidade_id: int = Query(..., description="ID da Unidade/UORG"),
+    mes: int = Query(..., ge=1, le=12, description="Mês"),
+    ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Retorna o histórico de todas as versões publicadas de uma unidade (v1, v2, v3...),
+    preservando os snapshots anteriores após republicações.
+    """
+    return await GradeController.get_versoes_publicadas_unidade(session, unidade_id, mes, ano)
+
+
+@router.get("/historico-escalas-publicadas")
+async def get_historico_escalas_publicadas_unidades(
+    unidade_id: Optional[int] = Query(None, description="Filtrar por Unidade/UORG"),
+    mes: Optional[int] = Query(None, ge=1, le=12, description="Filtrar por Mês"),
+    ano: Optional[int] = Query(None, ge=2000, le=2100, description="Filtrar por Ano"),
+    search_unidade: Optional[str] = Query(None, description="Busca textual pelo nome da unidade"),
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Retorna o histórico estruturado de escalas publicadas de meses anteriores e atuais
+    (Unidade | Competência | Versão | Publicação).
+    """
+    return await GradeController.get_historico_escalas_publicadas_unidades(
+        session=session,
+        unidade_id=unidade_id,
+        mes=mes,
+        ano=ano,
+        search_unidade=search_unidade
+    )
+
+
+@router.get("/versoes-publicadas/{versao_id}")
+async def get_versao_publicada_by_id(
+    versao_id: int,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Retorna o snapshot completo preservado de uma versão específica publicada de uma unidade.
+    """
+    return await GradeController.get_versao_publicada_by_id(session, versao_id)
+
+
+@router.post("/reabrir-unidade")
+async def reabrir_unidade_para_correcao(
+    unidade_id: int = Query(..., description="ID da Unidade/UORG"),
+    mes: int = Query(..., ge=1, le=12, description="Mês"),
+    ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    data: Optional[GradeDevolverRequest] = None,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Reabre as escalas publicadas de uma unidade para correção e posterior republicação,
+    preservando a versão publicada anterior no histórico.
+    """
+    motivo = data.motivo if data else None
+    return await GradeController.reabrir_unidade_para_correcao(
+        session=session,
+        unidade_id=unidade_id,
+        mes=mes,
+        ano=ano,
+        username=user_info["username"],
+        motivo=motivo,
+        is_admin=user_info["is_admin"]
+    )
+
+
+@router.get("/{id}/historico")
+async def get_historico_grade(
+    id: int,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Retorna o histórico de movimentações de uma escala específica.
+    """
+    return await GradeController.get_historico_grade(session, id)
+
+
 @router.get("/{id}", response_model=GradeResponse)
 async def get_by_id(
     id: int,
@@ -252,13 +440,106 @@ async def enviar_lote_superior(
     unidade_id: int = Query(..., description="ID da UORG"),
     mes: int = Query(..., ge=1, le=12, description="Mês"),
     ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    forcar_envio_incompleto: bool = Query(False, description="Confirmar envio parcial quando houver colaboradores sem escala"),
+    data: Optional[GradeEnvioLoteRequest] = None,
     session: AsyncSession = Depends(get_app_db_session),
     user_info: dict = Depends(get_current_user_info)
 ):
     """
-    Libera em lote todas as escalas de uma UORG para a chefia superior imediata.
+    Libera em lote todas as escalas de uma UORG para a chefia superior imediata (Aguardando revisão).
     """
-    return await GradeController.enviar_lote_superior(session, unidade_id, mes, ano, user_info["username"])
+    forcar = forcar_envio_incompleto or (data.forcar_envio_incompleto if data else False)
+    justif = data.justificativa_lote if data else None
+    return await GradeController.enviar_lote_superior(
+        session, unidade_id, mes, ano, user_info["username"],
+        forcar_envio_incompleto=forcar, justificativa_lote=justif
+    )
+
+
+@router.post("/{id}/iniciar-revisao", response_model=GradeResponse)
+async def iniciar_revisao(
+    id: int,
+    data: Optional[GradeEnviarSuperiorRequest] = None,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Chefia da unidade inicia a revisão da escala (Em revisão).
+    """
+    observacao = data.observacao if data else None
+    return await GradeController.iniciar_revisao(
+        session, id, user_info["username"], observacao, user_info.get("groups"), user_info.get("is_admin", False)
+    )
+
+
+@router.post("/{id}/enviar-divgp", response_model=GradeResponse)
+async def enviar_divgp(
+    id: int,
+    data: Optional[GradeEnviarSuperiorRequest] = None,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Chefia da unidade encaminha a escala para a DIVGP (Aguardando DIVGP).
+    """
+    observacao = data.observacao if data else None
+    return await GradeController.enviar_divgp(
+        session, id, user_info["username"], observacao, user_info.get("groups"), user_info.get("is_admin", False)
+    )
+
+
+@router.post("/enviar-lote-divgp")
+async def enviar_lote_divgp(
+    unidade_id: int = Query(..., description="ID da Unidade/UORG"),
+    mes: int = Query(..., ge=1, le=12, description="Mês"),
+    ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    forcar_envio_incompleto: bool = Query(False, description="Confirmar envio parcial quando houver colaboradores sem escala"),
+    data: Optional[GradeEnvioLoteRequest] = None,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Chefia da unidade encaminha em lote as escalas da UORG para a DIVGP (Aguardando DIVGP).
+    """
+    forcar = forcar_envio_incompleto or (data.forcar_envio_incompleto if data else False)
+    justif = data.justificativa_lote if data else None
+    return await GradeController.enviar_lote_divgp(
+        session, unidade_id, mes, ano, user_info["username"],
+        user_info.get("groups"), user_info.get("is_admin", False),
+        forcar_envio_incompleto=forcar, justificativa_lote=justif
+    )
+
+
+@router.post("/{id}/iniciar-analise-divgp", response_model=GradeResponse)
+async def iniciar_analise_divgp(
+    id: int,
+    data: Optional[GradeEnviarSuperiorRequest] = None,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    DIVGP inicia a análise da escala (Em análise DIVGP).
+    """
+    observacao = data.observacao if data else None
+    return await GradeController.iniciar_analise_divgp(
+        session, id, user_info["username"], observacao, user_info.get("is_admin", False)
+    )
+
+
+@router.post("/{id}/aprovar", response_model=GradeResponse)
+async def aprovar_grade(
+    id: int,
+    data: Optional[GradeEnviarSuperiorRequest] = None,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    DIVGP aprova a escala para publicação (Aprovada).
+    """
+    observacao = data.observacao if data else None
+    return await GradeController.aprovar_grade(
+        session, id, user_info["username"], observacao, user_info.get("is_admin", False)
+    )
 
 
 @router.post("/{id}/devolver", response_model=GradeResponse)
@@ -269,11 +550,11 @@ async def devolver_grade(
     user_info: dict = Depends(get_current_user_info)
 ):
     """
-    Devolve a escala para o gestor subordinado realizar correções.
+    Devolve a escala para o gestor subordinado realizar correções, registrando justificativa de devolução.
     """
     motivo = data.motivo if data else None
     return await GradeController.devolver_grade(
-        session, id, user_info["username"], motivo, user_info.get("groups")
+        session, id, user_info["username"], motivo, user_info.get("groups"), user_info.get("is_admin", False)
     )
 
 
@@ -313,14 +594,20 @@ async def publish_all_in_unit(
     unidade_id: int = Query(..., description="ID da Unidade/UORG"),
     mes: int = Query(..., ge=1, le=12, description="Mês"),
     ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    forcar_envio_incompleto: bool = Query(False, description="Confirmar publicação parcial quando houver colaboradores sem escala"),
+    data: Optional[GradeEnvioLoteRequest] = None,
     session: AsyncSession = Depends(get_app_db_session),
     user_info: dict = Depends(get_current_user_info)
 ):
     """
     Homologa e publica em lote todas as escalas de uma UORG para a DIVGP. Restrito ao nível mais alto da cadeia.
     """
+    forcar = forcar_envio_incompleto or (data.forcar_envio_incompleto if data else False)
+    justif = data.justificativa_lote if data else None
     return await GradeController.publish_all_in_unit(
-        session, unidade_id, mes, ano, user_info["username"], user_info.get("groups"), user_info.get("is_admin", False)
+        session, unidade_id, mes, ano, user_info["username"],
+        user_info.get("groups"), user_info.get("is_admin", False),
+        forcar_envio_incompleto=forcar, justificativa_lote=justif
     )
 
 
@@ -345,3 +632,96 @@ async def copy_grade(
         username=user_info["username"], 
         is_admin=user_info["is_admin"]
     )
+
+
+# --- Endpoints Públicos (Sem Login — Somente Escalas Efetivamente Publicadas) ---
+
+@public_router.get("/opcoes")
+async def get_opcoes_consulta_publica(
+    session: AsyncSession = Depends(get_app_db_session)
+):
+    """
+    Retorna unidades, postos de serviço, cargos, legendas e competências disponíveis para a Consulta Pública.
+    Não exige autenticação.
+    """
+    return await GradeController.get_opcoes_consulta_publica(session)
+
+
+@public_router.get("/escalas")
+async def get_consulta_publica_escalas(
+    mes: int = Query(..., ge=1, le=12, description="Mês da escala publicada (1-12)"),
+    ano: int = Query(..., ge=2000, le=2100, description="Ano da escala publicada"),
+    unidade_id: Optional[int] = Query(None, description="ID da Unidade Organizacional (UORG)"),
+    posto_id: Optional[int] = Query(None, description="ID do Posto de Serviço"),
+    cargo_id: Optional[int] = Query(None, description="ID do Cargo"),
+    colaborador: Optional[str] = Query(None, description="Busca por nome ou matrícula/SIAPE do colaborador"),
+    incluir_subordinadas: bool = Query(True, description="Incluir unidades subordinadas"),
+    session: AsyncSession = Depends(get_app_db_session)
+):
+    """
+    Retorna EXCLUSIVAMENTE as escalas efetivamente publicadas (status == 'Publicada')
+    para visualização web, impressão e geração de PDF na página de Consulta Pública.
+    Escalas não publicadas jamais são expostas por este endpoint.
+    """
+    return await GradeController.get_consulta_publica_escalas(
+        session=session,
+        mes=mes,
+        ano=ano,
+        unidade_id=unidade_id,
+        posto_id=posto_id,
+        cargo_id=cargo_id,
+        search_term=colaborador,
+        incluir_subordinadas=incluir_subordinadas
+    )
+
+
+@public_router.get("/historico")
+async def get_consulta_publica_historico(
+    unidade_id: Optional[int] = Query(None, description="ID da Unidade"),
+    posto_id: Optional[int] = Query(None, description="ID do Posto de Serviço"),
+    colaborador: Optional[str] = Query(None, description="Nome ou matrícula/SIAPE"),
+    ano: Optional[int] = Query(None, description="Ano de referência"),
+    session: AsyncSession = Depends(get_app_db_session)
+):
+    """
+    Permite consultar escalas publicadas de meses/períodos anteriores por unidade, posto ou colaborador.
+    """
+    return await GradeController.get_consulta_publica_historico(
+        session=session,
+        unidade_id=unidade_id,
+        posto_id=posto_id,
+        search_term=colaborador,
+        ano=ano
+    )
+
+
+@public_router.get("/historico-unidades")
+async def get_consulta_publica_historico_unidades(
+    unidade_id: Optional[int] = Query(None, description="ID da Unidade"),
+    mes: Optional[int] = Query(None, ge=1, le=12, description="Mês de referência"),
+    ano: Optional[int] = Query(None, description="Ano de referência"),
+    search_unidade: Optional[str] = Query(None, description="Busca por nome da unidade"),
+    session: AsyncSession = Depends(get_app_db_session)
+):
+    """
+    Retorna o histórico estruturado de escalas publicadas por Unidade e Competência
+    (Unidade | Competência | Versão | Publicação) para consulta de meses anteriores.
+    """
+    return await GradeController.get_historico_escalas_publicadas_unidades(
+        session=session,
+        unidade_id=unidade_id,
+        mes=mes,
+        ano=ano,
+        search_unidade=search_unidade
+    )
+
+
+@public_router.get("/versoes/{versao_id}")
+async def get_consulta_publica_versao_detalhe(
+    versao_id: int,
+    session: AsyncSession = Depends(get_app_db_session)
+):
+    """
+    Retorna o snapshot preservado de uma versão publicada da unidade no histórico público.
+    """
+    return await GradeController.get_versao_publicada_by_id(session, versao_id)

@@ -45,12 +45,20 @@ async def read_legenda(id: int, db: AsyncSession = Depends(get_app_db_session)):
 
 @router.post("", response_model=LegendaResponse, status_code=status.HTTP_201_CREATED)
 async def create_legenda(legenda: LegendaCreate, db: AsyncSession = Depends(get_app_db_session)):
+    sigla_limpa = legenda.sigla.strip().upper()
+    if (sigla_limpa.startswith("AB") or "ABONO" in (legenda.descricao or "").upper()) and sigla_limpa not in ("ABONO", "MP", "2MP"):
+        raise HTTPException(
+            status_code=400,
+            detail="Não é permitido cadastrar múltiplos códigos de Abono. Utilize exclusivamente o código único 'ABONO'."
+        )
     # Check if sigla already exists
-    result = await db.execute(select(Legenda).filter(Legenda.sigla == legenda.sigla))
+    result = await db.execute(select(Legenda).filter(Legenda.sigla == sigla_limpa))
     if result.scalars().first():
         raise HTTPException(status_code=400, detail="Sigla já cadastrada")
 
-    db_legenda = Legenda(**legenda.model_dump())
+    data = legenda.model_dump()
+    data["sigla"] = sigla_limpa
+    db_legenda = Legenda(**data)
     db.add(db_legenda)
     await db.commit()
     await db.refresh(db_legenda)
@@ -63,13 +71,20 @@ async def update_legenda(id: int, legenda: LegendaUpdate, db: AsyncSession = Dep
     if not db_legenda:
         raise HTTPException(status_code=404, detail="Legenda não encontrada")
 
+    sigla_limpa = legenda.sigla.strip().upper()
+    if (sigla_limpa.startswith("AB") or "ABONO" in (legenda.descricao or "").upper()) and sigla_limpa not in ("ABONO", "MP", "2MP"):
+        raise HTTPException(
+            status_code=400,
+            detail="Não é permitido cadastrar múltiplos códigos de Abono. Utilize exclusivamente o código único 'ABONO'."
+        )
+
     # Check if sigla already exists in another record
-    if db_legenda.sigla != legenda.sigla:
-        existing = await db.execute(select(Legenda).filter(Legenda.sigla == legenda.sigla))
+    if db_legenda.sigla != sigla_limpa:
+        existing = await db.execute(select(Legenda).filter(Legenda.sigla == sigla_limpa))
         if existing.scalars().first():
             raise HTTPException(status_code=400, detail="Sigla já cadastrada")
 
-    db_legenda.sigla = legenda.sigla
+    db_legenda.sigla = sigla_limpa
     db_legenda.descricao = legenda.descricao
     await db.commit()
     await db.refresh(db_legenda)

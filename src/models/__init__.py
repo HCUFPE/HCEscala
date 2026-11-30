@@ -5,7 +5,7 @@ from src.models.feriado import Feriado
 from src.models.funcionario import Funcionario
 from src.models.funcionario_ferias import FuncionarioFerias
 from src.models.funcionario_lotacao import FuncionarioLotacao
-from src.models.grade import Grade, GradeDia
+from src.models.grade import Grade, GradeDia, GradeMovimentacao, UnidadePublicacaoVersao
 from src.models.legenda import Legenda
 from src.models.posto import Posto
 from src.models.refresh_token import RefreshToken
@@ -25,6 +25,8 @@ __all__ = [
     "FuncionarioLotacao",
     "Grade",
     "GradeDia",
+    "GradeMovimentacao",
+    "UnidadePublicacaoVersao",
     "Legenda",
     "Posto",
     "RefreshToken",

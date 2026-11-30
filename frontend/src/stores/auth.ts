@@ -30,7 +30,22 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => !!accessToken.value);
   const isAdmin = computed(() => {
     const ADMIN_GROUP = "GLO-SEC-HCPE-SETISD"; 
-    return user.value?.groups?.includes(ADMIN_GROUP) || user.value?.username === "admin" || false;
+    return (
+      user.value?.groups?.includes(ADMIN_GROUP) ||
+      user.value?.groups?.includes("DIVGP") ||
+      user.value?.groups?.includes("DIGP") ||
+      user.value?.username === "admin" ||
+      false
+    );
+  });
+
+  const isDivgp = computed(() => {
+    return (
+      isAdmin.value ||
+      user.value?.groups?.includes("DIVGP") ||
+      user.value?.groups?.includes("DIGP") ||
+      false
+    );
   });
 
   function setToken(token: string) {
@@ -120,6 +135,7 @@ export const useAuthStore = defineStore('auth', () => {
     user, 
     isAuthenticated, 
     isAdmin, 
+    isDivgp,
     login, 
     logout,
     setToken,

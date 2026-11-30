@@ -7,6 +7,37 @@ export interface LotacaoItemInfo {
   is_atual: boolean;
 }
 
+export interface FeriasPeriodoMatrixItem {
+  id: number;
+  data_inicio: string;
+  data_fim: string;
+  origem_dados?: string;
+  lote_importacao?: string | null;
+  observacao?: string | null;
+  login?: string | null;
+  data_alteracao?: string | null;
+}
+
+export interface FeriasConsolidadoItem {
+  id: number;
+  funcionario_id: number;
+  matricula: string;
+  nome: string;
+  cargo: string;
+  uorg_id?: number | null;
+  uorg_nome: string;
+  posto_nome: string;
+  data_inicio: string;
+  data_fim: string;
+  dias_total: number;
+  origem_dados: string;
+  lote_importacao?: string | null;
+  observacao?: string | null;
+  login?: string | null;
+  data_alteracao?: string | null;
+  grade_sincronizada: boolean;
+}
+
 export interface DiaMatrixItem {
   dia: number;
   sigla: string | null;
@@ -19,6 +50,14 @@ export interface DiaMatrixItem {
   outra_unidade_sigla?: string | null;
   outra_unidade_nome?: string | null;
   is_outra_unidade?: boolean;
+}
+
+export interface AlertaInconsistenciaMatrixItem {
+  codigo: string;
+  severidade: 'INFO' | 'AVISO' | 'ERRO' | string;
+  comportamento: string;
+  mensagem: string;
+  detalhe?: string;
 }
 
 export interface ColaboradorGradeRow {
@@ -41,22 +80,247 @@ export interface ColaboradorGradeRow {
   horas_excedentes?: number;
   saldo_horas?: number;
   ultrapassou_carga_horaria?: boolean;
+  incompleta_carga_horaria?: boolean;
+  tem_inconsistencia?: boolean;
+  tipo_inconsistencia?: 'EXCEDENTE' | 'DEFICIT' | null;
+  tem_justificativa?: boolean;
+  dias_preenchidos_count?: number;
+  total_dias_mes?: number;
+  dias_sem_lancamento_count?: number;
+  escala_incompleta_dias?: boolean;
+  detalhamento_carga_horaria?: string;
+  alertas_inconsistencias?: AlertaInconsistenciaMatrixItem[];
   has_multiple_lotacoes: boolean;
   total_lotacoes: number;
   lotacoes_info?: LotacaoItemInfo[];
   is_ferias_mes: boolean;
+  ferias_periodos?: FeriasPeriodoMatrixItem[];
   is_diarista?: boolean;
   grade_id: number | null;
   grade_status: string;
   is_bloqueada?: boolean;
   observacao?: string | null;
+  enviado_por?: string | null;
+  data_envio?: string | null;
+  revisado_por?: string | null;
+  data_revisao?: string | null;
+  aprovado_por?: string | null;
+  data_aprovacao?: string | null;
+  publicado_por?: string | null;
+  data_publicacao?: string | null;
+  versao_publicada?: number;
+  devolvido_por?: string | null;
+  data_devolucao?: string | null;
+  justificativa_devolucao?: string | null;
   dias: DiaMatrixItem[];
+}
+
+export interface GradeMovimentacaoItem {
+  id: number;
+  grade_id: number;
+  uorg_id?: number | null;
+  mes?: number | null;
+  ano?: number | null;
+  funcionario_nome?: string | null;
+  funcionario_matricula?: string | null;
+  status_anterior?: string | null;
+  status_novo: string;
+  acao: string;
+  usuario: string;
+  justificativa?: string | null;
+  data_hora?: string | null;
+}
+
+export interface EscalaSnapshotVersaoItem {
+  grade_id: number;
+  funcionario_id: number;
+  matricula: string;
+  nome: string;
+  cargo: string;
+  posto_nome: string;
+  carga_horaria_semanal: number;
+  carga_horaria_mensal_teto: number;
+  total_horas_escaladas: number;
+  status: string;
+  observacao?: string | null;
+  enviado_por?: string | null;
+  revisado_por?: string | null;
+  aprovado_por?: string | null;
+  publicado_por?: string | null;
+  versao: number;
+  dias: Array<{
+    dia: number;
+    sigla?: string | null;
+    descricao?: string | null;
+    horas?: number;
+    is_ferias?: boolean;
+  }>;
+}
+
+export interface UnidadePublicacaoVersaoItem {
+  id: number;
+  uorg_id: number;
+  uorg_nome: string;
+  uorg_pai_nome?: string | null;
+  mes: number;
+  ano: number;
+  versao: number;
+  is_republicacao: boolean;
+  total_colaboradores_unidade: number;
+  total_escalas_publicadas: number;
+  publicado_por: string;
+  data_publicacao?: string | null;
+  motivo_republicacao?: string | null;
+  escalas: EscalaSnapshotVersaoItem[];
+}
+
+export interface HistoricoEscalaPublicadaUnidadeItem {
+  id: string;
+  versao_id?: number | null;
+  unidade_id: number;
+  unidade: string;
+  uorg_pai_nome?: string;
+  mes: number;
+  ano: number;
+  competencia: string;
+  versao: number;
+  publicacao: 'Publicada' | 'Republicada' | string;
+  is_republicacao: boolean;
+  total_escalas_publicadas: number;
+  total_colaboradores_unidade: number;
+  publicado_por?: string | null;
+  data_publicacao?: string | null;
+  motivo_republicacao?: string | null;
+  possui_snapshot: boolean;
+}
+
+export interface ResumoLoteUnidade {
+  unidade_id: number;
+  mes: number;
+  ano: number;
+  total_colaboradores: number;
+  total_escalas_preenchidas: number;
+  total_escalas_pendentes: number;
+  total_colaboradores_ferias: number;
+  total_divergentes_ch: number;
+  total_todas_divergencias_ch?: number;
+  total_pendencias_revisao: number;
+  total_pendencias_impeditivas: number;
+  total_escalas_incompletas?: number;
+  total_prontas_envio: number;
+  total_publicadas: number;
+  total_sem_escala: number;
+  total_devolvidas: number;
+  lote_completo: boolean;
+  possui_impedimento_bloqueante: boolean;
+  possui_alerta_incompleto: boolean;
+  sem_escala: Array<{
+    funcionario_id: number;
+    matricula: string;
+    nome: string;
+    cargo: string;
+    motivo: string;
+  }>;
+  divergentes_ch: Array<{
+    grade_id: number;
+    funcionario_id: number;
+    matricula: string;
+    nome: string;
+    cargo: string;
+    tipo?: string;
+    horas_planejadas: number;
+    horas_contratuais: number;
+    carga_horaria_semanal?: number;
+    diferenca_horas?: number;
+    tem_justificativa?: boolean;
+    observacao?: string | null;
+    detalhamento?: string;
+    impeditiva?: boolean;
+    motivo: string;
+  }>;
+  todas_divergencias_ch?: Array<{
+    grade_id: number;
+    funcionario_id: number;
+    matricula: string;
+    nome: string;
+    cargo: string;
+    tipo?: string;
+    horas_planejadas: number;
+    horas_contratuais: number;
+    carga_horaria_semanal?: number;
+    diferenca_horas?: number;
+    tem_justificativa?: boolean;
+    observacao?: string | null;
+    detalhamento?: string;
+    impeditiva?: boolean;
+    motivo: string;
+  }>;
+  colaboradores_ferias?: Array<{
+    funcionario_id: number;
+    matricula: string;
+    nome: string;
+    cargo: string;
+    grade_id?: number | null;
+    status: string;
+    periodos: string;
+  }>;
+  pendencias_revisao?: Array<{
+    grade_id: number;
+    funcionario_id: number;
+    matricula: string;
+    nome: string;
+    cargo: string;
+    status: string;
+    etapa: string;
+    justificativa_devolucao?: string | null;
+  }>;
+  pendencias_impeditivas?: Array<{
+    grade_id: number;
+    funcionario_id: number;
+    matricula: string;
+    nome: string;
+    cargo: string;
+    tipo: string;
+    motivo: string;
+    detalhamento?: string;
+  }>;
+  escalas_incompletas?: Array<{
+    grade_id: number;
+    funcionario_id: number;
+    matricula: string;
+    nome: string;
+    cargo: string;
+    dias_preenchidos: number;
+    total_dias_mes: number;
+    dias_sem_lancamento: number;
+    motivo: string;
+  }>;
+  devolvidas: Array<{
+    grade_id: number;
+    funcionario_id: number;
+    nome: string;
+    justificativa_devolucao?: string | null;
+  }>;
+  prontas_envio: Array<{
+    grade_id: number;
+    funcionario_id: number;
+    matricula: string;
+    nome: string;
+    status: string;
+    enviado_por?: string | null;
+    data_envio?: string | null;
+    revisado_por?: string | null;
+    data_revisao?: string | null;
+    aprovado_por?: string | null;
+    data_aprovacao?: string | null;
+  }>;
 }
 
 export interface GradeIndicators {
   total_colaboradores: number;
   total_ferias: number;
   total_multiplas_lotacoes: number;
+  total_inconsistencias?: number;
 }
 
 export interface GradeDiaPayload {
@@ -140,10 +404,37 @@ export const gradeService = {
     return data;
   },
 
-  async enviarLoteSuperior(unidade_id: number, mes: number, ano: number) {
-    const { data } = await api.post('/api/grades/enviar-lote-superior', null, {
-      params: { unidade_id, mes, ano }
+  async enviarLoteSuperior(unidade_id: number, mes: number, ano: number, options?: { forcar_envio_incompleto?: boolean; justificativa_lote?: string }) {
+    const { data } = await api.post('/api/grades/enviar-lote-superior', options || {}, {
+      params: { unidade_id, mes, ano, forcar_envio_incompleto: options?.forcar_envio_incompleto || false }
     });
+    return data;
+  },
+
+  async iniciarRevisao(id: number, observacao?: string) {
+    const { data } = await api.post(`/api/grades/${id}/iniciar-revisao`, { observacao });
+    return data;
+  },
+
+  async enviarDivgp(id: number, observacao?: string) {
+    const { data } = await api.post(`/api/grades/${id}/enviar-divgp`, { observacao });
+    return data;
+  },
+
+  async enviarLoteDivgp(unidade_id: number, mes: number, ano: number, options?: { forcar_envio_incompleto?: boolean; justificativa_lote?: string }) {
+    const { data } = await api.post('/api/grades/enviar-lote-divgp', options || {}, {
+      params: { unidade_id, mes, ano, forcar_envio_incompleto: options?.forcar_envio_incompleto || false }
+    });
+    return data;
+  },
+
+  async iniciarAnaliseDivgp(id: number, observacao?: string) {
+    const { data } = await api.post(`/api/grades/${id}/iniciar-analise-divgp`, { observacao });
+    return data;
+  },
+
+  async aprovarGrade(id: number, observacao?: string) {
+    const { data } = await api.post(`/api/grades/${id}/aprovar`, { observacao });
     return data;
   },
 
@@ -157,10 +448,128 @@ export const gradeService = {
     return data;
   },
 
-  async publishAllInUnit(unidade_id: number, mes: number, ano: number) {
-    const { data } = await api.post('/api/grades/publicar-lote', null, {
+  async publishAllInUnit(unidade_id: number, mes: number, ano: number, options?: { forcar_envio_incompleto?: boolean; justificativa_lote?: string }) {
+    const { data } = await api.post('/api/grades/publicar-lote', options || {}, {
+      params: { unidade_id, mes, ano, forcar_envio_incompleto: options?.forcar_envio_incompleto || false }
+    });
+    return data;
+  },
+
+  async getResumoLote(unidade_id: number, mes: number, ano: number): Promise<ResumoLoteUnidade> {
+    const { data } = await api.get('/api/grades/resumo-lote', {
       params: { unidade_id, mes, ano }
     });
+    return data;
+  },
+
+  async getHistoricoGrade(grade_id: number): Promise<GradeMovimentacaoItem[]> {
+    const { data } = await api.get(`/api/grades/${grade_id}/historico`);
+    return data;
+  },
+
+  async getHistoricoLote(unidade_id: number, mes: number, ano: number): Promise<GradeMovimentacaoItem[]> {
+    const { data } = await api.get('/api/grades/historico-lote', {
+      params: { unidade_id, mes, ano }
+    });
+    return data;
+  },
+
+  async getVersoesPublicadasUnidade(unidade_id: number, mes: number, ano: number): Promise<UnidadePublicacaoVersaoItem[]> {
+    const { data } = await api.get('/api/grades/versoes-publicadas', {
+      params: { unidade_id, mes, ano }
+    });
+    return data;
+  },
+
+  async getVersaoPublicadaById(versao_id: number): Promise<UnidadePublicacaoVersaoItem> {
+    const { data } = await api.get(`/api/grades/versoes-publicadas/${versao_id}`);
+    return data;
+  },
+
+  async reabrirUnidadeParaCorrecao(unidade_id: number, mes: number, ano: number, motivo?: string) {
+    const { data } = await api.post('/api/grades/reabrir-unidade', { motivo }, {
+      params: { unidade_id, mes, ano }
+    });
+    return data;
+  },
+
+  // --- Consulta Pública (Sem exigência de Login — Somente Escalas Publicadas) ---
+  async getOpcoesConsultaPublica() {
+    const { data } = await api.get('/api/consulta-publica/opcoes');
+    return data;
+  },
+
+  async getConsultaPublicaEscalas(params: {
+    mes: number;
+    ano: number;
+    unidade_id?: number;
+    posto_id?: number;
+    cargo_id?: number;
+    colaborador?: string;
+    incluir_subordinadas?: boolean;
+  }) {
+    const { data } = await api.get('/api/consulta-publica/escalas', { params });
+    return data;
+  },
+
+  async getConsultaPublicaHistorico(params: {
+    unidade_id?: number;
+    posto_id?: number;
+    colaborador?: string;
+    ano?: number;
+  }) {
+    const { data } = await api.get('/api/consulta-publica/historico', { params });
+    return data;
+  },
+
+  async getHistoricoEscalasPublicadasUnidades(params?: {
+    unidade_id?: number;
+    mes?: number;
+    ano?: number;
+    search_unidade?: string;
+  }): Promise<HistoricoEscalaPublicadaUnidadeItem[]> {
+    const { data } = await api.get('/api/consulta-publica/historico-unidades', { params });
+    return data;
+  },
+
+  async getConsultaPublicaVersaoDetalhe(versao_id: number): Promise<UnidadePublicacaoVersaoItem> {
+    const { data } = await api.get(`/api/consulta-publica/versoes/${versao_id}`);
+    return data;
+  },
+
+  // --- Fonte Única de Férias, Importação Controlada e Sincronização com Escalas ---
+  async getFeriasConsolidado(params?: {
+    mes?: number;
+    ano?: number;
+    uorg_id?: number;
+    search?: string;
+    origem_dados?: string;
+  }): Promise<FeriasConsolidadoItem[]> {
+    const { data } = await api.get('/api/funcionarios/ferias/consolidado', { params });
+    return data;
+  },
+
+  async importarFeriasControlado(payload: {
+    registros: Array<{
+      matricula: string;
+      data_inicio: string;
+      data_fim: string;
+      observacao?: string;
+    }>;
+    origem_dados?: string;
+    lote_importacao?: string;
+    apenas_validar?: boolean;
+  }) {
+    const { data } = await api.post('/api/funcionarios/ferias/importar-lote', payload);
+    return data;
+  },
+
+  async ressincronizarFeriasEscalas(params?: {
+    mes?: number;
+    ano?: number;
+    uorg_id?: number;
+  }) {
+    const { data } = await api.post('/api/funcionarios/ferias/ressincronizar-escalas', null, { params });
     return data;
   },
 

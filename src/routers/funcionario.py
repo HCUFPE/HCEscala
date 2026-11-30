@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict
 from src.resources.database import get_app_db_session
 from src.controllers.funcionario_controller import FuncionarioController
 from src.auth.auth import auth_handler
+from src.routers.gerencia import get_current_user_info
 
 router = APIRouter(
     prefix="/api/funcionarios",
@@ -77,18 +78,43 @@ class FuncionarioLotacaoResponse(FuncionarioLotacaoBase):
 class FuncionarioFeriasBase(BaseModel):
     data_inicio: date
     data_fim: date
+    origem_dados: Optional[str] = "CADASTRO_DIVGP"
+    lote_importacao: Optional[str] = None
+    observacao: Optional[str] = None
 
 class FuncionarioFeriasCreate(FuncionarioFeriasBase):
     pass
 
+class FuncionarioFeriasUpdate(BaseModel):
+    data_inicio: date
+    data_fim: date
+    origem_dados: Optional[str] = None
+    lote_importacao: Optional[str] = None
+    observacao: Optional[str] = None
+
 class FuncionarioFeriasResponse(FuncionarioFeriasBase):
     id: int
+    login: Optional[str] = ""
+    data_alteracao: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
+
+class FeriasImportItemRequest(BaseModel):
+    matricula: str
+    data_inicio: str
+    data_fim: str
+    observacao: Optional[str] = None
+
+class FeriasImportLoteRequest(BaseModel):
+    registros: List[FeriasImportItemRequest]
+    origem_dados: Optional[str] = "IMPORTACAO_PLANILHA"
+    lote_importacao: Optional[str] = None
+    apenas_validar: bool = False
 
 # Funcionario
 class FuncionarioBase(BaseModel):
     matricula: str
     nome: str
+    login_rede: Optional[str] = None
     carga_horaria: int = 40
     cargo_id: int
     escala_id: int
@@ -100,6 +126,7 @@ class FuncionarioCreate(FuncionarioBase):
 class FuncionarioUpdate(BaseModel):
     matricula: Optional[str] = None
     nome: Optional[str] = None
+    login_rede: Optional[str] = None
     carga_horaria: Optional[int] = None
     cargo_id: Optional[int] = None
     escala_id: Optional[int] = None
@@ -117,6 +144,69 @@ class FuncionarioResponse(FuncionarioBase):
     model_config = ConfigDict(from_attributes=True)
 
 # --- Routes ---
+@router.get("/ferias/consolidado")
+async def get_ferias_consolidado(
+    mes: Optional[int] = None,
+    ano: Optional[int] = None,
+    uorg_id: Optional[int] = None,
+    search: Optional[str] = None,
+    origem_dados: Optional[str] = None,
+    session: AsyncSession = Depends(get_app_db_session)
+):
+    """
+    Retorna a Fonte Única de Dados de Férias consolidada para consulta, auditoria de origem oficial
+    e verificação de sincronização com as escalas.
+    """
+    return await FuncionarioController.get_ferias_consolidado(
+        session=session,
+        mes=mes,
+        ano=ano,
+        uorg_id=uorg_id,
+        search=search,
+        origem_dados=origem_dados
+    )
+
+@router.post("/ferias/importar-lote")
+async def importar_ferias_lote(
+    data: FeriasImportLoteRequest,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Processo controlado de importação de férias em lote (CSV/TSV/Planilha RH) exclusivo para a DIVGP,
+    com pré-validação e sincronização automática das escalas.
+    """
+    return await FuncionarioController.importar_ferias_controlado(
+        session=session,
+        registros=[r.model_dump() for r in data.registros],
+        login=user_info["username"],
+        user_groups=user_info["groups"],
+        origem_dados=data.origem_dados or "IMPORTACAO_PLANILHA",
+        lote_importacao=data.lote_importacao,
+        apenas_validar=data.apenas_validar
+    )
+
+@router.post("/ferias/ressincronizar-escalas")
+async def ressincronizar_ferias_escalas(
+    mes: Optional[int] = None,
+    ano: Optional[int] = None,
+    uorg_id: Optional[int] = None,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Força a atualização e sincronização automática de todos os períodos da Fonte Única de Férias
+    com as grades de elaboração de escala.
+    """
+    return await FuncionarioController.ressincronizar_todas_ferias_grades(
+        session=session,
+        login=user_info["username"],
+        user_groups=user_info["groups"],
+        mes=mes,
+        ano=ano,
+        uorg_id=uorg_id
+    )
+
 @router.get("", response_model=List[FuncionarioResponse])
 async def get_all(session: AsyncSession = Depends(get_app_db_session)):
     return await FuncionarioController.get_all(session)
@@ -192,18 +282,34 @@ async def add_ferias(
     id: int,
     data: FuncionarioFeriasCreate,
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(get_current_user_info)
 ):
-    return await FuncionarioController.add_ferias(session, id, data.model_dump(), username)
+    return await FuncionarioController.add_ferias(
+        session, id, data.model_dump(), user_info["username"], user_info["groups"]
+    )
+
+@router.put("/{id}/ferias/{ferias_id}", response_model=FuncionarioFeriasResponse)
+async def update_ferias(
+    id: int,
+    ferias_id: int,
+    data: FuncionarioFeriasUpdate,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    return await FuncionarioController.update_ferias(
+        session, id, ferias_id, data.model_dump(), user_info["username"], user_info["groups"]
+    )
 
 @router.delete("/{id}/ferias/{ferias_id}")
 async def remove_ferias(
     id: int,
     ferias_id: int,
     session: AsyncSession = Depends(get_app_db_session),
-    username: str = Depends(auth_handler.auth_wrapper)
+    user_info: dict = Depends(get_current_user_info)
 ):
-    return await FuncionarioController.remove_ferias(session, id, ferias_id)
+    return await FuncionarioController.remove_ferias(
+        session, id, ferias_id, user_info["username"], user_info["groups"]
+    )
 
 @router.post("/importar-onedrive")
 async def importar_onedrive(

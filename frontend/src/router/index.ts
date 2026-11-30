@@ -25,6 +25,13 @@ const routes = [
     meta: { layout: 'LoginLayout' },
   },
   {
+    path: '/consulta-publica',
+    alias: ['/publica', '/consulta'],
+    name: 'ConsultaPublica',
+    component: () => import('../views/ConsultaPublica.vue'),
+    meta: { isPublic: true, layout: 'PublicLayout' },
+  },
+  {
     path: '/admin',
     name: 'Admin',
     component: Admin,
@@ -116,6 +123,11 @@ const router = createRouter({
 
 router.beforeEach(async (to, _from, next: NavigationGuardNext) => {
   const authStore = useAuthStore();
+
+  // Rotas de consulta pública não exigem login
+  if (to.meta.isPublic) {
+    return next();
+  }
 
   // Se a rota for Login e o usuário já estiver autenticado, vai para a página inicial
   if (to.name === 'Login') {

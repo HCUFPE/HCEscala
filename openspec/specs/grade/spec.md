@@ -9,24 +9,40 @@ Esta especificação estabelece os requisitos e o comportamento esperado para o 
 1.1. **Entidade `Grade` (Cabeçalho da Grade Mensal)**:
 - `id`: Inteiro, Chave Primária (Auto-incremento).
 - `funcionario_id`: Inteiro, Chave Estrangeira para `funcionarios.id` (Obrigatório).
-- `unidade_id`: Inteiro, Chave Estrangeira para `unidades.id` (Obrigatório).
+- `uorg_id` (`unidade_id`): Inteiro, Chave Estrangeira para `uorgs.id` (Obrigatório).
 - `posto_id`: Inteiro, Chave Estrangeira para `postos.id` (Opcional).
 - `mes`: Inteiro (1 a 12) (Obrigatório).
 - `ano`: Inteiro (ex: 2026) (Obrigatório).
-- `status`: String (ex: `'Rascunho'`, `'Publicada'`, `'Aprovada'`, padrão: `'Rascunho'`).
-- `observacao`: String/Texto opcional.
+- `status`: String representando uma das 8 etapas formais do fluxo (`'Rascunho'`/`'Em_Elaboracao'`, `'Enviada_Superior'`/`'Aguardando_Revisao'`, `'Em_Revisao'`, `'Aguardando_DIVGP'`, `'Em_Analise_DIVGP'`, `'Devolvida'`/`'Devolvida_Correcao'`, `'Aprovada'`, `'Publicada'`).
+- `observacao`: String/Texto opcional (utilizado também para justificativa de divergência de carga horária).
+- **Campos de Rastreabilidade do Fluxo e Lote**:
+  - `enviado_por` (String) e `data_envio` (DateTime)
+  - `revisado_por` (String) e `data_revisao` (DateTime)
+  - `aprovado_por` (String) e `data_aprovacao` (DateTime)
+  - `publicado_por` (String) e `data_publicacao` (DateTime)
+  - `devolvido_por` (String), `data_devolucao` (DateTime) e `justificativa_devolucao` (String)
 - `login`: String contendo o identificador do usuário que realizou a última alteração (Auditoria).
 - `data_alteracao`: Timestamp da última modificação.
-- **Restrição de Unicidade**: Combinação única de (`funcionario_id`, `unidade_id`, `mes`, `ano`).
+- **Restrição de Unicidade**: Combinação única de (`funcionario_id`, `uorg_id`, `mes`, `ano`).
 
 1.2. **Entidade `GradeDia` (Itens Diários da Grade)**:
 - `id`: Inteiro, Chave Primária (Auto-incremento).
 - `grade_id`: Inteiro, Chave Estrangeira para `grades.id` com cascade delete (Obrigatório).
 - `dia`: Inteiro (1 a 31) representando o dia do mês (Obrigatório).
 - `escala_id`: Inteiro, Chave Estrangeira para `escalas.id` (Opcional).
-- `legenda_sigla`: String correspondente à sigla da Legenda (ex: `'M'`, `'T'`, `'N'`, `'FE'`, `'F'`, `'SN'`) (Opcional).
+- `legenda_sigla`: String correspondente à sigla da Legenda ou Escala (ex: `'M'`, `'T'`, `'N'`, `'FE'`, `'F'`, `'SN'`, `'ABONO'`) (Opcional).
 - `descricao`: String opcional para detalhamento específico daquele dia.
 - **Restrição de Unicidade**: Combinação única de (`grade_id`, `dia`).
+
+1.3. **Entidade `GradeMovimentacao` (Histórico de Movimentações da Escala e do Lote)**:
+- `id`: Inteiro, Chave Primária (Auto-incremento).
+- `grade_id`: Inteiro, Chave Estrangeira para `grades.id` com cascade delete.
+- `uorg_id`, `mes`, `ano`: Referência da unidade e competência do lote.
+- `status_anterior` e `status_novo`: Transição de etapa registrada.
+- `acao`: Código da operação (`CRIACAO_ESCALA`, `ENVIO_REVISAO`, `ENVIO_LOTE_REVISAO`, `INICIO_REVISAO`, `ENVIO_DIVGP`, `ENVIO_LOTE_DIVGP`, `INICIO_ANALISE_DIVGP`, `APROVACAO`, `DEVOLUCAO_CORRECAO`, `PUBLICACAO`, `PUBLICACAO_LOTE`, `REABERTURA`).
+- `usuario`: Login do responsável pela movimentação.
+- `justificativa`: Texto da justificativa ou observação da movimentação.
+- `data_hora`: Timestamp exato do evento.
 
 ---
 
@@ -135,15 +151,26 @@ A tela deve exibir no topo do painel 3 cards de métricas sintetizadas para a un
 ---
 
 ### 7. Endpoints da API REST (FastAPI)
-- `GET /api/grades`: Consulta a lista de grades por filtros (`unidade_id`, `mes`, `ano`, `cargo_id`, `search`, `status`, `apenas_publicadas`).
-- `GET /api/grades/indicadores`: Retorna o resumo consolidado de métricas para a unidade e mês (`total_colaboradores`, `total_ferias`, `total_multiplas_lotacoes`).
-- `GET /api/grades/{id}`: Retorna a grade completa de um colaborador com todos os seus dias (`GradeDia`).
-- `POST /api/grades`: Cria uma nova grade mensal para um colaborador com seus dias.
+- `GET /api/grades`: Consulta a lista de grades por filtros (`unidade_id`, `mes`, `ano`, `cargo_id`, `posto_id`, `search`, `status`, `apenas_publicadas`, `incluir_subordinadas`).
+- `GET /api/grades/indicadores`: Retorna o resumo consolidado de métricas para a unidade e mês (`total_colaboradores`, `total_ferias`, `total_multiplas_lotacoes`, `total_inconsistencias`).
+- `GET /api/grades/resumo-lote`: Retorna o diagnóstico prévio do conjunto de escalas da unidade para envio por lote (`total_colaboradores`, `total_prontas_envio`, `total_sem_escala`, `total_divergentes_ch`, `lote_completo`, listas nominais de `sem_escala` e `divergentes_ch`).
+- `GET /api/grades/historico-lote`: Retorna o histórico cronológico de movimentações do conjunto de escalas da unidade no mês/ano.
+- `GET /api/grades/{id}`: Retorna a grade completa de um colaborador com todos os seus dias (`GradeDia`) e movimentações (`GradeMovimentacao`).
+- `GET /api/grades/{id}/historico`: Retorna o histórico cronológico de movimentações de uma escala específica.
+- `POST /api/grades`: Cria uma nova grade mensal para um colaborador com seus dias (validando bloqueio de férias vigentes, código único `ABONO` e carga horária contratual).
 - `PUT /api/grades/{id}`: Atualiza os dias e observações de uma grade existente (bloqueado com 403 se `status == 'Publicada'` e usuário não for admin).
-- `POST /api/grades/{id}/publicar`: Publica uma grade individual tornando-a visível para a DIVGP. e bloqueando edições para o gerente da área.
-- `POST /api/grades/{id}/reabrir`: Reabre uma grade publicada, retornando-a para `Rascunho` (restrito a DIVGP. e administradores).
-- `POST /api/grades/publicar-lote`: Publica em lote todas as grades da unidade no mês/ano para a DIVGP..
-- `POST /api/grades/copiar`: Clona a grade de um colaborador de origem para um ou mais colaboradores de destino (bloqueia destinos publicados para não-admins).
+- `POST /api/grades/{id}/enviar-superior` e `POST /api/grades/enviar-lote-superior`: Envia a escala individual ou o lote da unidade para revisão da chefia (`Enviada_Superior` / `Aguardando revisão`), registrando `enviado_por` e `data_envio`.
+- `POST /api/grades/{id}/iniciar-revisao`: Chefia da unidade inicia a revisão da escala (`Em_Revisao`), registrando `revisado_por` e `data_revisao`.
+- `POST /api/grades/{id}/enviar-divgp` e `POST /api/grades/enviar-lote-divgp`: Chefia da unidade encaminha a escala ou o lote revisado para a DIVGP (`Aguardando_DIVGP`), registrando `revisado_por` e `data_revisao`.
+- `POST /api/grades/{id}/iniciar-analise-divgp`: DIVGP inicia a análise técnica da escala (`Em_Analise_DIVGP`).
+- `POST /api/grades/{id}/aprovar`: DIVGP aprova a escala para publicação (`Aprovada`), registrando `aprovado_por` e `data_aprovacao`.
+- `POST /api/grades/{id}/devolver`: Devolve a escala para correção (`Devolvida`), exigindo justificativa obrigatória e registrando `devolvido_por`, `data_devolucao` e `justificativa_devolucao`.
+- `POST /api/grades/{id}/publicar` e `POST /api/grades/publicar-lote` (ou `POST /api/divgp/unidades/{unidade_id}/publicar`): Publica ou republica a escala individual ou a unidade de forma independente (`Publicada`), gerando uma versão numerada (`v1`, `v2`...) com snapshot completo em `unidade_publicacao_versoes`, registrando `publicado_por`, `data_publicacao` e `versao_publicada`, e preservando as versões anteriores no histórico.
+- `POST /api/grades/reabrir-unidade` (ou `POST /api/divgp/unidades/{unidade_id}/reabrir-correcao`): Reabre as escalas publicadas de uma unidade para correção e posterior republicação, preservando a versão publicada anterior no histórico.
+- `GET /api/grades/versoes-publicadas` (ou `GET /api/divgp/unidades/{unidade_id}/versoes-publicadas`) e `GET /api/grades/versoes-publicadas/{versao_id}`: Consulta o histórico de todas as versões publicadas de uma unidade e o snapshot completo preservado de cada versão.
+- `GET /api/consulta-publica/opcoes`, `GET /api/consulta-publica/escalas`, `GET /api/consulta-publica/historico` e `GET /api/consulta-publica/versoes/{versao_id}`: Endpoints públicos (sem exigência de login) para a página **HC Escalas | Consulta Pública** (`/consulta-publica`), expondo exclusivamente escalas com `status == 'Publicada'` por Unidade, Posto de Serviço, Colaborador, Mês e Ano, com suporte a visualização web, impressão, geração de PDF e histórico de escalas anteriores.
+- `POST /api/grades/{id}/reabrir`: Reabre uma grade publicada, retornando-a para `Rascunho` (restrito a DIVGP e administradores).
+- `POST /api/grades/copiar`: Clona a grade de origem para destino respeitando férias vigentes (`FE`), feriados e bloqueio de escalas publicadas.
 - `DELETE /api/grades/{id}`: Remove uma grade cadastrada (bloqueado com 403 se `status == 'Publicada'` e usuário não for admin).
 
 ---

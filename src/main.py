@@ -252,8 +252,122 @@ async def lifespan(app: FastAPI):
                 cursor.execute("CREATE INDEX IF NOT EXISTS ix_audit_logs_operacao ON audit_logs (operacao)")
                 cursor.execute("CREATE INDEX IF NOT EXISTS ix_audit_logs_registro_id ON audit_logs (registro_id)")
                 cursor.execute("CREATE INDEX IF NOT EXISTS ix_audit_logs_data_hora ON audit_logs (data_hora)")
+
+                # 2.6 Garantir colunas de rastreabilidade de lote/fluxo na tabela grades e tabela grade_movimentacoes
+                cursor.execute("PRAGMA table_info(grades)")
+                grade_cols = [r[1] for r in cursor.fetchall()]
+                if grade_cols:
+                    novas_colunas_grades = [
+                        ("enviado_por", "VARCHAR(100)"),
+                        ("data_envio", "DATETIME"),
+                        ("revisado_por", "VARCHAR(100)"),
+                        ("data_revisao", "DATETIME"),
+                        ("aprovado_por", "VARCHAR(100)"),
+                        ("data_aprovacao", "DATETIME"),
+                        ("publicado_por", "VARCHAR(100)"),
+                        ("data_publicacao", "DATETIME"),
+                        ("versao_publicada", "INTEGER DEFAULT 0"),
+                        ("devolvido_por", "VARCHAR(100)"),
+                        ("data_devolucao", "DATETIME"),
+                        ("justificativa_devolucao", "VARCHAR(500)"),
+                    ]
+                    for col_name, col_type in novas_colunas_grades:
+                        if col_name not in grade_cols:
+                            cursor.execute(f"ALTER TABLE grades ADD COLUMN {col_name} {col_type}")
+
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS grade_movimentacoes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        grade_id INTEGER NOT NULL,
+                        uorg_id INTEGER,
+                        mes INTEGER,
+                        ano INTEGER,
+                        status_anterior VARCHAR(50),
+                        status_novo VARCHAR(50) NOT NULL,
+                        acao VARCHAR(100) NOT NULL,
+                        usuario VARCHAR(100) NOT NULL,
+                        justificativa TEXT,
+                        data_hora DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                        FOREIGN KEY (grade_id) REFERENCES grades (id) ON DELETE CASCADE,
+                        FOREIGN KEY (uorg_id) REFERENCES uorgs (id)
+                    )
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS ix_grade_mov_grade_id ON grade_movimentacoes (grade_id)")
+                cursor.execute("CREATE INDEX IF NOT EXISTS ix_grade_mov_uorg_id ON grade_movimentacoes (uorg_id)")
+                cursor.execute("CREATE INDEX IF NOT EXISTS ix_grade_mov_data_hora ON grade_movimentacoes (data_hora)")
+
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS unidade_publicacao_versoes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        uorg_id INTEGER NOT NULL,
+                        uorg_nome VARCHAR(200) NOT NULL,
+                        uorg_pai_nome VARCHAR(200),
+                        mes INTEGER NOT NULL,
+                        ano INTEGER NOT NULL,
+                        versao INTEGER NOT NULL DEFAULT 1,
+                        is_republicacao BOOLEAN NOT NULL DEFAULT 0,
+                        total_colaboradores_unidade INTEGER NOT NULL DEFAULT 0,
+                        total_escalas_publicadas INTEGER NOT NULL DEFAULT 0,
+                        publicado_por VARCHAR(100) NOT NULL,
+                        data_publicacao DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                        motivo_republicacao TEXT,
+                        snapshot_json TEXT NOT NULL,
+                        FOREIGN KEY (uorg_id) REFERENCES uorgs (id)
+                    )
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS ix_unid_pub_ver_uorg_mes_ano ON unidade_publicacao_versoes (uorg_id, mes, ano)")
+                cursor.execute("CREATE INDEX IF NOT EXISTS ix_unid_pub_ver_data ON unidade_publicacao_versoes (data_publicacao)")
+
+                # 2.7 Garantir colunas de governança e origem oficial na Fonte Única de Férias (funcionarios_ferias)
+                cursor.execute("PRAGMA table_info(funcionarios_ferias)")
+                ferias_cols = [r[1] for r in cursor.fetchall()]
+                if ferias_cols:
+                    novas_colunas_ferias = [
+                        ("origem_dados", "VARCHAR(50) NOT NULL DEFAULT 'CADASTRO_DIVGP'"),
+                        ("lote_importacao", "VARCHAR(100)"),
+                        ("observacao", "VARCHAR(300)"),
+                    ]
+                    for col_name, col_type in novas_colunas_ferias:
+                        if col_name not in ferias_cols:
+                            cursor.execute(f"ALTER TABLE funcionarios_ferias ADD COLUMN {col_name} {col_type}")
+
+                # 2.8 Garantir coluna login_rede na tabela funcionarios e popular padrão corporativo (nome.sobrenome)
+                cursor.execute("PRAGMA table_info(funcionarios)")
+                func_cols_current = [r[1] for r in cursor.fetchall()]
+                if func_cols_current and "login_rede" not in func_cols_current:
+                    cursor.execute("ALTER TABLE funcionarios ADD COLUMN login_rede VARCHAR(100)")
+                    cursor.execute("CREATE INDEX IF NOT EXISTS ix_funcionarios_login_rede ON funcionarios (login_rede)")
+                    print("Coluna 'login_rede' adicionada à tabela 'funcionarios'.")
+
+                if func_cols_current:
+                    import unicodedata
+                    cursor.execute("SELECT id, nome FROM funcionarios WHERE login_rede IS NULL OR TRIM(login_rede) = ''")
+                    funcs_sem_login = cursor.fetchall()
+                    if funcs_sem_login:
+                        usados: dict[str, int] = {}
+                        cursor.execute("SELECT LOWER(TRIM(login_rede)) FROM funcionarios WHERE login_rede IS NOT NULL AND TRIM(login_rede) != ''")
+                        for (lr_exist,) in cursor.fetchall():
+                            if lr_exist:
+                                usados[lr_exist] = usados.get(lr_exist, 0) + 1
+                        for f_id, f_nome in funcs_sem_login:
+                            if not f_nome:
+                                continue
+                            nfkd = unicodedata.normalize("NFKD", str(f_nome))
+                            limpo = "".join(c for c in nfkd if not unicodedata.combining(c)).lower().strip()
+                            partes = ["".join(ch for ch in p if ch.isalnum()) for p in limpo.split()]
+                            partes = [p for p in partes if p and p not in ("de", "da", "do", "das", "dos", "e")]
+                            if not partes:
+                                continue
+                            base_login = partes[0] if len(partes) == 1 else f"{partes[0]}.{partes[-1]}"
+                            if base_login in usados:
+                                usados[base_login] += 1
+                                login_gerado = f"{base_login}.{usados[base_login] - 1}"
+                            else:
+                                usados[base_login] = 1
+                                login_gerado = base_login
+                            cursor.execute("UPDATE funcionarios SET login_rede = ? WHERE id = ?", (login_gerado, f_id))
             except Exception as e_ger:
-                print(f"Aviso ao verificar tabelas usuario_gerencias/audit_logs: {e_ger}")
+                print(f"Aviso ao verificar tabelas usuario_gerencias/audit_logs/grade_movimentacoes: {e_ger}")
 
             sync_conn.connection.commit()
 
@@ -345,6 +459,7 @@ app.include_router(posto.router)
 app.include_router(funcionario.router)
 app.include_router(feriado.router)
 app.include_router(grade.router)
+app.include_router(grade.public_router)
 app.include_router(gerencia.router)
 app.include_router(divgp.router)
 app.include_router(digp.router)

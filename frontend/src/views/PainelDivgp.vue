@@ -59,46 +59,82 @@
           {{ sumario.total_unidades }}
         </span>
       </button>
+
+      <button 
+        @click="openTabHistoricoEscalas" 
+        class="flex items-center gap-2 px-5 py-3 font-bold text-sm border-b-2 transition-all cursor-pointer"
+        :class="activeTab === 'historico_escalas' ? 'border-purple-600 text-purple-700 bg-purple-50/50 rounded-t-lg' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
+      >
+        <ClockIcon class="h-4 w-4" />
+        <span>Histórico de Escalas Publicadas</span>
+        <span class="px-2 py-0.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-800">
+          {{ historicoEscalasLista.length }}
+        </span>
+      </button>
     </div>
 
     <!-- TAB 1: TODAS AS ESCALAS & STATUS (VISÃO NOMINAL INSTITUCIONAL) -->
     <div v-if="activeTab === 'todas_escalas'" class="space-y-6 animate-fade-in">
-      <!-- KPI Status Mini Cards -->
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <!-- KPI Status Mini Cards (8 Etapas do Fluxo + Total/Sem Escala) -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <!-- Total -->
         <div class="bg-white p-3.5 rounded-xl border border-gray-200 shadow-xs">
           <p class="text-[10px] font-bold uppercase text-gray-400">Total Colaboradores</p>
           <p class="text-xl font-black text-gray-900 mt-0.5">{{ countStatusTotal }}</p>
         </div>
 
-        <!-- Publicadas -->
-        <div class="bg-white p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/30 shadow-xs">
-          <p class="text-[10px] font-bold uppercase text-emerald-700">🟢 Publicadas (DIVGP)</p>
-          <p class="text-xl font-black text-emerald-800 mt-0.5">{{ countStatusPublicadas }}</p>
-        </div>
-
-        <!-- Aguardando Superior -->
-        <div class="bg-white p-3.5 rounded-xl border border-blue-200 bg-blue-50/30 shadow-xs">
-          <p class="text-[10px] font-bold uppercase text-blue-700">🔵 Aguardando Sup.</p>
-          <p class="text-xl font-black text-blue-800 mt-0.5">{{ countStatusEnviadas }}</p>
-        </div>
-
-        <!-- Devolvidas -->
-        <div class="bg-white p-3.5 rounded-xl border border-rose-200 bg-rose-50/30 shadow-xs">
-          <p class="text-[10px] font-bold uppercase text-rose-700">🟠 Devolvidas p/ Ajuste</p>
-          <p class="text-xl font-black text-rose-800 mt-0.5">{{ countStatusDevolvidas }}</p>
-        </div>
-
-        <!-- Em Elaboração -->
-        <div class="bg-white p-3.5 rounded-xl border border-gray-200 bg-gray-50/50 shadow-xs">
-          <p class="text-[10px] font-bold uppercase text-gray-500">⚪ Em Elaboração</p>
+        <!-- Em elaboração -->
+        <div class="bg-white p-3.5 rounded-xl border border-gray-200 bg-gray-50/50 shadow-xs" title="Escala sendo preenchida pelo supervisor">
+          <p class="text-[10px] font-bold uppercase text-gray-500">⚪ Em elaboração</p>
           <p class="text-xl font-black text-gray-700 mt-0.5">{{ countStatusRascunho }}</p>
         </div>
 
+        <!-- Aguardando revisão -->
+        <div class="bg-white p-3.5 rounded-xl border border-blue-200 bg-blue-50/30 shadow-xs" title="Enviada à chefia da unidade">
+          <p class="text-[10px] font-bold uppercase text-blue-700">🔵 Aguardando revisão</p>
+          <p class="text-xl font-black text-blue-800 mt-0.5">{{ countStatusEnviadas }}</p>
+        </div>
+
+        <!-- Em revisão -->
+        <div class="bg-white p-3.5 rounded-xl border border-purple-200 bg-purple-50/30 shadow-xs" title="Chefia da unidade está revisando">
+          <p class="text-[10px] font-bold uppercase text-purple-700">🟣 Em revisão</p>
+          <p class="text-xl font-black text-purple-800 mt-0.5">{{ countStatusEmRevisao }}</p>
+        </div>
+
+        <!-- Aguardando DIVGP -->
+        <div class="bg-white p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/30 shadow-xs" title="Lote encaminhado à DIVGP">
+          <p class="text-[10px] font-bold uppercase text-indigo-700">🔷 Aguardando DIVGP</p>
+          <p class="text-xl font-black text-indigo-800 mt-0.5">{{ countStatusAguardandoDivgp }}</p>
+        </div>
+
+        <!-- Em análise DIVGP -->
+        <div class="bg-white p-3.5 rounded-xl border border-cyan-200 bg-cyan-50/30 shadow-xs" title="DIVGP está analisando">
+          <p class="text-[10px] font-bold uppercase text-cyan-800">💠 Em análise DIVGP</p>
+          <p class="text-xl font-black text-cyan-900 mt-0.5">{{ countStatusEmAnaliseDivgp }}</p>
+        </div>
+
+        <!-- Devolvida para correção -->
+        <div class="bg-white p-3.5 rounded-xl border border-rose-200 bg-rose-50/30 shadow-xs" title="Necessita ajuste">
+          <p class="text-[10px] font-bold uppercase text-rose-700">🟠 Devolvida p/ correção</p>
+          <p class="text-xl font-black text-rose-800 mt-0.5">{{ countStatusDevolvidas }}</p>
+        </div>
+
+        <!-- Aprovada -->
+        <div class="bg-white p-3.5 rounded-xl border border-amber-200 bg-amber-50/30 shadow-xs" title="Aprovada para publicação">
+          <p class="text-[10px] font-bold uppercase text-amber-700">🟡 Aprovada</p>
+          <p class="text-xl font-black text-amber-800 mt-0.5">{{ countStatusAprovadas }}</p>
+        </div>
+
+        <!-- Publicada -->
+        <div class="bg-white p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/30 shadow-xs" title="Escala disponibilizada para consulta">
+          <p class="text-[10px] font-bold uppercase text-emerald-700">🟢 Publicada</p>
+          <p class="text-xl font-black text-emerald-800 mt-0.5">{{ countStatusPublicadas }}</p>
+        </div>
+
         <!-- Sem Escala -->
-        <div class="bg-white p-3.5 rounded-xl border border-amber-200 bg-amber-50/30 shadow-xs">
-          <p class="text-[10px] font-bold uppercase text-amber-700">🔴 Sem Escala</p>
-          <p class="text-xl font-black text-amber-800 mt-0.5">{{ countStatusSemEscala }}</p>
+        <div class="bg-white p-3.5 rounded-xl border border-red-200 bg-red-50/30 shadow-xs">
+          <p class="text-[10px] font-bold uppercase text-red-700">🔴 Sem Escala</p>
+          <p class="text-xl font-black text-red-800 mt-0.5">{{ countStatusSemEscala }}</p>
         </div>
       </div>
 
@@ -124,10 +160,14 @@
             <label class="form-label">Status da Escala</label>
             <select v-model="filterEscalaStatus" class="form-control text-xs font-medium">
               <option value="TODOS">Todos os Status</option>
-              <option value="Enviada_Superior">🔵 Aguardando Chefia Superior</option>
-              <option value="Devolvida">🟠 Devolvida para Ajuste</option>
-              <option value="Rascunho">⚪ Em Elaboração</option>
-              <option value="Publicada">🟢 Publicada (Oficial DIVGP)</option>
+              <option value="Rascunho">⚪ Em elaboração — Escala sendo preenchida pelo supervisor</option>
+              <option value="Enviada_Superior">🔵 Aguardando revisão — Enviada à chefia da unidade</option>
+              <option value="Em_Revisao">🟣 Em revisão — Chefia da unidade está revisando</option>
+              <option value="Aguardando_DIVGP">🔷 Aguardando DIVGP — Lote encaminhado à DIVGP</option>
+              <option value="Em_Analise_DIVGP">💠 Em análise DIVGP — DIVGP está analisando</option>
+              <option value="Devolvida">🟠 Devolvida para correção — Necessita ajuste</option>
+              <option value="Aprovada">🟡 Aprovada — Aprovada para publicação</option>
+              <option value="Publicada">🟢 Publicada — Escala disponibilizada para consulta</option>
               <option value="SEM_ESCALA">🔴 Sem Escala Cadastrada</option>
             </select>
           </div>
@@ -254,55 +294,88 @@
                 <td class="px-3 py-2.5 text-center">
                   <span 
                     class="px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1"
-                    :class="{
-                      'bg-emerald-100 text-emerald-900 border-emerald-300': item.grade_status === 'Publicada',
-                      'bg-blue-100 text-blue-900 border-blue-300': item.grade_status === 'Enviada_Superior' || item.grade_status === 'Enviada',
-                      'bg-rose-100 text-rose-900 border-rose-300': item.grade_status === 'Devolvida',
-                      'bg-amber-100 text-amber-900 border-amber-300': item.grade_status === 'Aprovada',
-                      'bg-gray-100 text-gray-700 border-gray-300': item.grade_status === 'Rascunho',
-                      'bg-red-50 text-red-800 border-red-200': item.grade_status === 'Sem Escala'
-                    }"
+                    :class="getStatusBadgeClass(item.grade_status)"
+                    :title="getStatusDescricao(item.grade_status)"
                   >
-                    <span v-if="item.grade_status === 'Publicada'">🟢 Publicada (DIVGP)</span>
-                    <span v-else-if="item.grade_status === 'Enviada_Superior' || item.grade_status === 'Enviada'">🔵 Aguardando Sup.</span>
-                    <span v-else-if="item.grade_status === 'Devolvida'">🟠 Devolvida</span>
-                    <span v-else-if="item.grade_status === 'Aprovada'">🟡 Aprovada</span>
-                    <span v-else-if="item.grade_status === 'Rascunho'">⚪ Em Elaboração</span>
-                    <span v-else>🔴 Sem Escala</span>
+                    <span>{{ getStatusDisplayLabel(item.grade_status) }}</span>
                   </span>
                 </td>
 
-                <!-- Observações -->
-                <td class="px-3 py-2.5 text-[10px] text-gray-500 max-w-[180px]">
-                  <div v-if="item.observacao" class="truncate text-amber-800 font-medium bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200" :title="item.observacao">
+                <!-- Observações & Rastreabilidade -->
+                <td class="px-3 py-2.5 text-[10px] text-gray-500 max-w-[210px] space-y-0.5">
+                  <div v-if="item.justificativa_devolucao" class="truncate text-rose-800 font-semibold bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200" :title="`Devolvida por ${item.devolvido_por || '-'}: ${item.justificativa_devolucao}`">
+                    ↩ {{ item.devolvido_por ? item.devolvido_por + ': ' : '' }}{{ item.justificativa_devolucao }}
+                  </div>
+                  <div v-else-if="item.observacao" class="truncate text-amber-800 font-medium bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200" :title="item.observacao">
                     💬 {{ item.observacao }}
+                  </div>
+                  <div v-if="item.enviado_por || item.revisado_por || item.aprovado_por" class="text-[9.5px] text-gray-500 leading-tight">
+                    <span v-if="item.enviado_por" class="block truncate" :title="item.data_envio ? 'Enviado em ' + formatDateTimeBR(item.data_envio) : ''">
+                      📤 Env: <b>{{ item.enviado_por }}</b> <span v-if="item.data_envio" class="text-gray-400">({{ formatDateTimeBR(item.data_envio) }})</span>
+                    </span>
+                    <span v-if="item.revisado_por" class="block truncate" :title="item.data_revisao ? 'Revisado em ' + formatDateTimeBR(item.data_revisao) : ''">
+                      👁 Rev: <b>{{ item.revisado_por }}</b>
+                    </span>
+                    <span v-if="item.aprovado_por || item.publicado_por" class="block truncate text-emerald-700">
+                      ✅ Apr: <b>{{ item.aprovado_por || item.publicado_por }}</b>
+                    </span>
                   </div>
                   <div v-else-if="item.login_responsavel" class="text-gray-400">
                     Alt: {{ item.login_responsavel }}
                   </div>
-                  <div v-else class="text-gray-300">-</div>
+                  <div v-else-if="!item.observacao && !item.justificativa_devolucao" class="text-gray-300">-</div>
                 </td>
 
                 <!-- Ações DIVGP -->
                 <td class="px-3 py-2.5 text-center space-x-1 whitespace-nowrap">
-                  <!-- Homologar & Publicar Oficial (DIVGP pode sempre) -->
+                  <!-- Iniciar Análise DIVGP (Aguardando DIVGP -> Em análise DIVGP) -->
+                  <button 
+                    v-if="item.grade_id && ['Aguardando_DIVGP', 'Enviada_Superior', 'Enviada', 'Em_Revisao'].includes(item.grade_status)" 
+                    @click="iniciarAnaliseEscalaDivgp(item.grade_id)" 
+                    class="p-1 text-cyan-700 hover:bg-cyan-50 rounded transition-colors inline-flex cursor-pointer"
+                    title="Iniciar Análise DIVGP (Status: Em análise DIVGP)"
+                  >
+                    <MagnifyingGlassIcon class="h-4 w-4" />
+                  </button>
+
+                  <!-- Aprovar Escala para Publicação (Em análise DIVGP -> Aprovada) -->
+                  <button 
+                    v-if="item.grade_id && ['Aguardando_DIVGP', 'Em_Analise_DIVGP', 'Enviada_Superior', 'Enviada', 'Em_Revisao'].includes(item.grade_status)" 
+                    @click="aprovarEscalaDivgp(item.grade_id)" 
+                    class="p-1 text-amber-600 hover:bg-amber-50 rounded transition-colors inline-flex cursor-pointer"
+                    title="Aprovar para Publicação (Status: Aprovada)"
+                  >
+                    <CheckBadgeIcon class="h-4 w-4" />
+                  </button>
+
+                  <!-- Homologar & Publicar Oficial (Status: Publicada) -->
                   <button 
                     v-if="item.grade_id && item.grade_status !== 'Publicada'" 
                     @click="publishEscalaDivgp(item.grade_id)" 
                     class="p-1 text-emerald-700 hover:bg-emerald-50 rounded transition-colors inline-flex cursor-pointer"
-                    title="Homologar e Publicar Escala para a DIVGP"
+                    title="Publicar Escala para Consulta (Status: Publicada)"
                   >
                     <CheckCircleIcon class="h-4 w-4" />
                   </button>
 
-                  <!-- Devolver com Apontamento -->
+                  <!-- Devolver para Correção -->
                   <button 
-                    v-if="item.grade_id && (item.grade_status === 'Enviada_Superior' || item.grade_status === 'Enviada')" 
+                    v-if="item.grade_id && item.grade_status !== 'Publicada' && item.grade_status !== 'Devolvida'" 
                     @click="devolverEscalaDivgp(item.grade_id)" 
-                    class="p-1 text-amber-600 hover:bg-amber-50 rounded transition-colors inline-flex cursor-pointer"
-                    title="Devolver Escala para Ajustes da Chefia Local"
+                    class="p-1 text-rose-600 hover:bg-rose-50 rounded transition-colors inline-flex cursor-pointer"
+                    title="Devolver para Correção (Necessita ajuste — Status: Devolvida para correção)"
                   >
                     <ArrowUturnLeftIcon class="h-4 w-4" />
+                  </button>
+
+                  <!-- Histórico de Movimentações -->
+                  <button 
+                    v-if="item.grade_id" 
+                    @click="openHistoricoEscalaDivgp(item)" 
+                    class="p-1 text-slate-600 hover:bg-slate-100 rounded transition-colors inline-flex cursor-pointer"
+                    title="Ver Histórico de Movimentações (Envio, revisão, aprovação e devoluções)"
+                  >
+                    <ClockIcon class="h-4 w-4" />
                   </button>
 
                   <!-- Reabrir Escala Publicada -->
@@ -434,13 +507,13 @@
             <thead class="bg-gray-50 text-paper-sidebar uppercase font-bold text-[11px] border-b border-gray-200">
               <tr>
                 <th class="px-4 py-3.5">Unidade Organizacional (UORG) / UORG Pai</th>
-                <th class="px-4 py-3.5 text-center">Colaboradores</th>
-                <th class="px-4 py-3.5 text-center">Publicadas (DIVGP)</th>
-                <th class="px-4 py-3.5 text-center">Pendentes</th>
-                <th class="px-4 py-3.5 text-center">Sem Grade</th>
-                <th class="px-4 py-3.5 min-w-[140px]">Progresso</th>
-                <th class="px-4 py-3.5 text-center">Status</th>
-                <th class="px-4 py-3.5 text-center">Ações</th>
+                <th class="px-3 py-3.5 text-center">Colaboradores</th>
+                <th class="px-3 py-3.5 text-center">Publicadas</th>
+                <th class="px-3 py-3.5 text-center">Pendentes</th>
+                <th class="px-3 py-3.5 text-center">Sem Grade</th>
+                <th class="px-3 py-3.5 min-w-[120px]">Progresso</th>
+                <th class="px-3.5 py-3.5 text-center">Publicação da Unidade & Versão</th>
+                <th class="px-4 py-3.5 text-center">Ações Independentes por Unidade</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
@@ -466,21 +539,30 @@
                 class="hover:bg-slate-50 transition-colors"
               >
                 <td class="px-4 py-3 font-medium text-gray-900">
-                  <div class="font-bold text-gray-900 text-sm">{{ u.uorg_nome || u.unidade_nome }}</div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-bold text-gray-900 text-sm">{{ u.uorg_nome || u.unidade_nome }}</span>
+                    <span 
+                      v-if="u.unidade_publicada" 
+                      class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300"
+                      title="Unidade publicada individualmente para consulta"
+                    >
+                      ✓ Unidade Publicada {{ u.versao_publicada ? `(v${u.versao_publicada})` : '' }}
+                    </span>
+                  </div>
                   <div class="text-[11px] text-gray-500">UORG Pai: {{ u.uorg_pai_nome || u.setor_nome }}</div>
                 </td>
 
-                <td class="px-4 py-3 text-center font-bold text-gray-800">
+                <td class="px-3 py-3 text-center font-bold text-gray-800">
                   {{ u.total_colaboradores }}
                 </td>
 
-                <td class="px-4 py-3 text-center">
+                <td class="px-3 py-3 text-center">
                   <span class="px-2 py-0.5 rounded-md font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                     {{ u.total_publicadas }}
                   </span>
                 </td>
 
-                <td class="px-4 py-3 text-center">
+                <td class="px-3 py-3 text-center">
                   <span 
                     class="px-2 py-0.5 rounded-md font-bold"
                     :class="u.total_pendentes > 0 ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'text-gray-400'"
@@ -489,7 +571,7 @@
                   </span>
                 </td>
 
-                <td class="px-4 py-3 text-center">
+                <td class="px-3 py-3 text-center">
                   <span 
                     class="px-2 py-0.5 rounded-md font-bold"
                     :class="u.total_sem_grade > 0 ? 'bg-rose-50 text-rose-800 border border-rose-200' : 'text-gray-400'"
@@ -498,7 +580,7 @@
                   </span>
                 </td>
 
-                <td class="px-4 py-3">
+                <td class="px-3 py-3">
                   <div class="flex items-center justify-between text-[11px] font-bold mb-1">
                     <span>{{ u.percentual_conclusao }}%</span>
                   </div>
@@ -511,39 +593,179 @@
                   </div>
                 </td>
 
-                <td class="px-4 py-3 text-center">
-                  <span 
-                    class="px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1"
-                    :class="{
-                      'bg-emerald-100 text-emerald-900 border border-emerald-300': u.status_homologacao === 'HOMOLOGADA_100',
-                      'bg-amber-100 text-amber-900 border border-amber-300': u.status_homologacao === 'PARCIAL',
-                      'bg-rose-100 text-rose-900 border border-rose-300': u.status_homologacao === 'SEM_ENVIO'
-                    }"
-                  >
-                    <span v-if="u.status_homologacao === 'HOMOLOGADA_100'">🟢 100% Homologada</span>
-                    <span v-else-if="u.status_homologacao === 'PARCIAL'">🟡 Parcial</span>
-                    <span v-else>🔴 Sem Envio</span>
-                  </span>
+                <!-- Identificação da Unidade Publicada, Versão e Data de Publicação -->
+                <td class="px-3.5 py-3 text-center">
+                  <div class="flex flex-col items-center justify-center gap-1">
+                    <span 
+                      class="px-2.5 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1"
+                      :class="{
+                        'bg-emerald-100 text-emerald-900 border border-emerald-300': u.status_homologacao === 'HOMOLOGADA_100',
+                        'bg-amber-100 text-amber-900 border border-amber-300': u.status_homologacao === 'PARCIAL',
+                        'bg-rose-100 text-rose-900 border border-rose-300': u.status_homologacao === 'SEM_ENVIO'
+                      }"
+                    >
+                      <span v-if="u.status_homologacao === 'HOMOLOGADA_100'">
+                        🟢 {{ u.is_republicada ? `Republicada (v${u.versao_publicada})` : `100% Publicada (v${u.versao_publicada || 1})` }}
+                      </span>
+                      <span v-else-if="u.status_homologacao === 'PARCIAL'">
+                        🟡 {{ u.versao_publicada ? `Parcial / Em Correção (v${u.versao_publicada})` : 'Parcial / Aguardando Publicação' }}
+                      </span>
+                      <span v-else>🔴 Sem Envio</span>
+                    </span>
+                    <div v-if="u.ultima_data_publicacao" class="text-[10px] text-gray-500 leading-tight">
+                      <span class="font-mono font-semibold text-gray-700">📅 {{ formatDateTimeBR(u.ultima_data_publicacao) }}</span>
+                      <span v-if="u.ultimo_publicado_por" class="block text-[9.5px] text-gray-400">
+                        por {{ u.ultimo_publicado_por }}
+                      </span>
+                    </div>
+                  </div>
                 </td>
 
-                <td class="px-4 py-3 text-center space-x-1.5">
-                  <button 
-                    @click="filtrarEscalasPorUnidade(u)"
-                    class="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                    title="Ver todas as escalas e status desta unidade"
-                  >
-                    <ListBulletIcon class="h-3.5 w-3.5" />
-                    <span>Ver Escalas</span>
-                  </button>
+                <!-- Ações Independentes por Unidade -->
+                <td class="px-4 py-3 text-center">
+                  <div class="flex flex-wrap items-center justify-center gap-1.5">
+                    <!-- Publicar / Republicar Unidade Individualmente -->
+                    <button 
+                      v-if="u.total_pendentes > 0 || !u.unidade_publicada"
+                      @click="openPublicarUnidadeModal(u)"
+                      class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                      :title="(u.versao_publicada && u.versao_publicada >= 1) ? 'Republicar unidade após correção (gera nova versão preservando a anterior)' : 'Publicar esta unidade individualmente sem aguardar as demais unidades'"
+                    >
+                      <CheckCircleIcon class="h-3.5 w-3.5" />
+                      <span>{{ (u.versao_publicada && u.versao_publicada >= 1) ? `Republicar (v${(u.versao_publicada || 1) + 1})` : 'Publicar Unidade' }}</span>
+                    </button>
 
-                  <button 
-                    @click="openFaltantesModal(u)"
-                    class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                    title="Ver colaboradores faltantes/sem escala"
+                    <!-- Reabrir Unidade Publicada para Correção (preservando versão anterior) -->
+                    <button 
+                      v-if="u.total_publicadas > 0"
+                      @click="reabrirUnidadePublicada(u)"
+                      class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                      title="Reabrir unidade publicada para ajustes/correção, preservando a versão publicada atual no histórico"
+                    >
+                      <LockOpenIcon class="h-3.5 w-3.5" />
+                      <span>Reabrir p/ Correção</span>
+                    </button>
+
+                    <!-- Histórico de Versões Publicadas da Unidade -->
+                    <button 
+                      v-if="(u.total_versoes_publicadas && u.total_versoes_publicadas > 0) || u.unidade_publicada"
+                      @click="openVersoesUnidadeModal(u)"
+                      class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                      title="Consultar histórico de versões publicadas desta unidade e visualizar versões anteriores preservadas"
+                    >
+                      <ClockIcon class="h-3.5 w-3.5" />
+                      <span>Versões (v{{ u.versao_publicada || 1 }})</span>
+                    </button>
+
+                    <button 
+                      @click="filtrarEscalasPorUnidade(u)"
+                      class="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                      title="Ver todas as escalas e status desta unidade"
+                    >
+                      <ListBulletIcon class="h-3.5 w-3.5" />
+                      <span>Ver Escalas</span>
+                    </button>
+
+                    <button 
+                      @click="openFaltantesModal(u)"
+                      class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                      title="Ver colaboradores faltantes/sem escala"
+                    >
+                      <EyeIcon class="h-3.5 w-3.5" />
+                      <span>Faltantes</span>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+
+    <!-- TAB 3: HISTÓRICO DE ESCALAS PUBLICADAS (UNIDADE | COMPETÊNCIA | VERSÃO | PUBLICAÇÃO) -->
+    <div v-if="activeTab === 'historico_escalas'" class="space-y-6 animate-fade-in">
+      <Card>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-paper-sidebar flex items-center gap-2">
+              <ClockIcon class="h-5 w-5 text-purple-700" />
+              <span>Histórico de Escalas Publicadas (Consulta de Meses Anteriores)</span>
+            </h2>
+            <p class="text-xs text-gray-500 mt-0.5">
+              Registro histórico consolidado de todas as unidades, competências, versões e status de publicação/republicação.
+            </p>
+          </div>
+          <div class="w-full sm:w-72">
+            <input
+              v-model="searchHistoricoUnidade"
+              type="text"
+              placeholder="Filtrar por nome da unidade..."
+              class="form-control text-xs w-full"
+            />
+          </div>
+        </div>
+
+        <div class="overflow-x-auto border border-gray-200 rounded-xl overflow-hidden">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-gray-50 text-paper-sidebar uppercase font-bold text-[11px] border-b border-gray-200">
+              <tr>
+                <th class="px-4 py-3.5">Unidade</th>
+                <th class="px-4 py-3.5">Competência</th>
+                <th class="px-4 py-3.5 text-center">Versão</th>
+                <th class="px-4 py-3.5 text-center">Publicação</th>
+                <th class="px-4 py-3.5 text-center">Data & Responsável</th>
+                <th class="px-4 py-3.5 text-center">Ações</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              <tr v-if="loadingHistoricoEscalas">
+                <td colspan="6" class="py-12 text-center text-gray-500">
+                  Carregando histórico de escalas publicadas...
+                </td>
+              </tr>
+              <tr v-else-if="filteredHistoricoEscalas.length === 0">
+                <td colspan="6" class="py-12 text-center text-gray-500">
+                  Nenhuma escala publicada encontrada no histórico.
+                </td>
+              </tr>
+              <tr v-else v-for="h in filteredHistoricoEscalas" :key="h.id" class="hover:bg-slate-50 transition-colors">
+                <td class="px-4 py-3">
+                  <div class="font-bold text-gray-900 text-sm">{{ h.unidade }}</div>
+                  <div class="text-[11px] text-gray-500">{{ h.total_escalas_publicadas }} escala(s) publicada(s)</div>
+                </td>
+                <td class="px-4 py-3 font-bold text-paper-sidebar text-sm">
+                  {{ h.competencia }}
+                </td>
+                <td class="px-4 py-3 text-center">
+                  <span class="px-2.5 py-0.5 rounded-md font-mono font-black text-xs bg-slate-100 text-slate-800 border border-slate-300">
+                    {{ h.versao }}
+                  </span>
+                </td>
+                <td class="px-4 py-3 text-center">
+                  <span
+                    class="px-2.5 py-1 rounded-full text-[10.5px] font-bold border inline-flex items-center gap-1"
+                    :class="h.is_republicacao ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-emerald-100 text-emerald-900 border-emerald-300'"
                   >
-                    <EyeIcon class="h-3.5 w-3.5" />
-                    <span>Faltantes</span>
-                  </button>
+                    <span>{{ h.is_republicacao ? '🔄 Republicada' : '🟢 Publicada' }}</span>
+                  </span>
+                </td>
+                <td class="px-4 py-3 text-center text-[11px] text-gray-600">
+                  <div v-if="h.data_publicacao" class="font-mono font-semibold text-gray-800">
+                    {{ formatDateTimeBR(h.data_publicacao) }}
+                  </div>
+                  <div v-if="h.publicado_por" class="text-[10px] text-gray-400">
+                    por {{ h.publicado_por }}
+                  </div>
+                </td>
+                <td class="px-4 py-3 text-center space-x-1.5 whitespace-nowrap">
+                  <router-link
+                    :to="`/grade?uorg_id=${h.unidade_id}&mes=${h.mes}&ano=${h.ano}`"
+                    class="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <ArrowTopRightOnSquareIcon class="h-3.5 w-3.5" />
+                    <span>Consultar Escala ({{ h.competencia }})</span>
+                  </router-link>
                 </td>
               </tr>
             </tbody>
@@ -638,6 +860,278 @@
         </div>
       </div>
     </div>
+
+    <!-- Modal: Histórico de Movimentações da Escala (DIVGP) -->
+    <div v-if="showHistoricoDivgpModal" class="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in" @click.self="showHistoricoDivgpModal = false">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh]">
+        <div class="px-6 py-4 bg-paper-sidebar text-white flex justify-between items-center shrink-0">
+          <div>
+            <h3 class="text-base font-bold">
+              Histórico de Movimentações · {{ selectedEscalaHistorico?.nome }}
+            </h3>
+            <p class="text-xs text-blue-200">
+              SIAPE: {{ selectedEscalaHistorico?.matricula }} · {{ selectedEscalaHistorico?.uorg_nome }}
+            </p>
+          </div>
+          <button @click="showHistoricoDivgpModal = false" class="text-white hover:text-gray-300 text-xl font-bold p-1 cursor-pointer">&times;</button>
+        </div>
+
+        <div class="p-6 overflow-y-auto flex-1 space-y-3">
+          <div v-if="loadingHistoricoDivgp" class="py-10 text-center text-gray-500 text-xs">
+            Carregando histórico de movimentações...
+          </div>
+          <div v-else-if="historicoDivgpLista.length === 0" class="py-10 text-center text-gray-500 text-xs">
+            Nenhuma movimentação registrada para esta escala.
+          </div>
+          <div v-else class="space-y-2.5">
+            <div 
+              v-for="mov in historicoDivgpLista" 
+              :key="mov.id"
+              class="p-3 rounded-xl border border-gray-200 bg-gray-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+            >
+              <div class="space-y-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-white border border-gray-300 font-mono">
+                    {{ mov.acao }}
+                  </span>
+                  <span>
+                    <template v-if="mov.status_anterior">{{ getStatusDisplayLabel(mov.status_anterior) }} → </template>
+                    <b>{{ getStatusDisplayLabel(mov.status_novo) }}</b>
+                  </span>
+                </div>
+                <p v-if="mov.justificativa" class="text-xs text-amber-900 bg-amber-50 border border-amber-200 px-2 py-1 rounded">
+                  💬 {{ mov.justificativa }}
+                </p>
+              </div>
+              <div class="text-right text-[11px] text-gray-500 shrink-0">
+                <div class="font-bold text-gray-800">👤 {{ mov.usuario }}</div>
+                <div class="font-mono text-[10px]">{{ formatDateTimeBR(mov.data_hora) }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end shrink-0">
+          <button 
+            type="button" 
+            @click="showHistoricoDivgpModal = false" 
+            class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Publicação / Republicação Independente por Unidade -->
+    <div v-if="showPublicarUnidadeModal" class="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in" @click.self="showPublicarUnidadeModal = false">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh]">
+        <div class="px-6 py-4 bg-emerald-800 text-white flex justify-between items-center shrink-0">
+          <div>
+            <h3 class="text-base font-bold">
+              {{ (publicarTargetUnidade?.versao_publicada && publicarTargetUnidade.versao_publicada >= 1) ? `Republicar Unidade após Correção (Nova Versão v${publicarTargetUnidade.versao_publicada + 1})` : 'Publicação Independente da Unidade (Versão v1)' }}
+            </h3>
+            <p class="text-xs text-emerald-100">
+              Unidade: <b>{{ publicarTargetUnidade?.uorg_nome || publicarTargetUnidade?.unidade_nome }}</b> · Período: {{ mesesNomes[selectedMes - 1] }} / {{ selectedAno }}
+            </p>
+          </div>
+          <button @click="showPublicarUnidadeModal = false" class="text-white hover:text-gray-200 text-xl font-bold p-1 cursor-pointer">&times;</button>
+        </div>
+
+        <div class="p-6 overflow-y-auto flex-1 space-y-4">
+          <div v-if="loadingResumoPubUnidade" class="py-10 text-center text-gray-500 text-xs">
+            Analisando escalas da unidade para publicação independente...
+          </div>
+
+          <template v-else-if="resumoPubUnidade">
+            <div v-if="publicarUnidadeError" class="p-3 bg-rose-50 border border-rose-300 text-rose-800 rounded-xl text-xs font-semibold">
+              ⚠️ {{ publicarUnidadeError }}
+            </div>
+
+            <div v-if="publicarTargetUnidade?.versao_publicada && publicarTargetUnidade.versao_publicada >= 1" class="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900">
+              <b>🔄 Preservação de Histórico:</b> Esta unidade já possui a <b>Versão v{{ publicarTargetUnidade.versao_publicada }}</b> publicada. Ao confirmar a republicação, será gerada a <b>Versão v{{ publicarTargetUnidade.versao_publicada + 1 }}</b> e a versão anterior ficará integralmente preservada para consulta no histórico.
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 text-center">
+              <div class="p-3 rounded-xl bg-gray-50 border border-gray-200">
+                <p class="text-[10px] font-bold uppercase text-gray-500">Colaboradores na Unidade</p>
+                <p class="text-lg font-black text-gray-900">{{ resumoPubUnidade.total_colaboradores }}</p>
+              </div>
+              <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                <p class="text-[10px] font-bold uppercase text-emerald-700">Escalas Prontas / Ativas</p>
+                <p class="text-lg font-black text-emerald-800">{{ resumoPubUnidade.total_prontas_envio + resumoPubUnidade.total_publicadas }}</p>
+              </div>
+              <div class="p-3 rounded-xl border" :class="resumoPubUnidade.total_sem_escala > 0 ? 'bg-amber-50 border-amber-300' : 'bg-gray-50 border-gray-200'">
+                <p class="text-[10px] font-bold uppercase" :class="resumoPubUnidade.total_sem_escala > 0 ? 'text-amber-800' : 'text-gray-500'">Sem Escala</p>
+                <p class="text-lg font-black" :class="resumoPubUnidade.total_sem_escala > 0 ? 'text-amber-900' : 'text-gray-700'">{{ resumoPubUnidade.total_sem_escala }}</p>
+              </div>
+            </div>
+
+            <div v-if="resumoPubUnidade.total_sem_escala > 0" class="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-2 text-xs text-amber-900">
+              <p class="font-bold">⚠️ Atenção: Existem {{ resumoPubUnidade.total_sem_escala }} colaborador(es) sem escala preenchida nesta unidade.</p>
+              <label class="flex items-start gap-2 pt-1 cursor-pointer select-none font-semibold">
+                <input type="checkbox" v-model="pubUnidadeForcarIncompleto" class="mt-0.5 rounded text-amber-600 h-4 w-4" />
+                <span>Confirmar publicação independente parcial das escalas preenchidas desta unidade.</span>
+              </label>
+            </div>
+
+            <div class="space-y-1.5">
+              <label class="block text-xs font-bold uppercase text-gray-700">
+                Motivo / Observação da Publicação ou Republicação
+                <span v-if="(publicarTargetUnidade?.versao_publicada && publicarTargetUnidade.versao_publicada >= 1) || resumoPubUnidade.total_sem_escala > 0" class="text-rose-600">*</span>
+              </label>
+              <textarea 
+                v-model="pubUnidadeMotivo" 
+                rows="3"
+                placeholder="Informe o motivo da publicação ou os ajustes realizados para esta republicação..."
+                class="form-control text-xs w-full"
+              ></textarea>
+            </div>
+          </template>
+        </div>
+
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end gap-3 shrink-0">
+          <button 
+            type="button" 
+            @click="showPublicarUnidadeModal = false" 
+            class="px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-200 rounded-lg cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button 
+            type="button" 
+            @click="confirmarPublicacaoUnidadeIndividual" 
+            :disabled="publicandoUnidade || !resumoPubUnidade || (resumoPubUnidade.total_sem_escala > 0 && !pubUnidadeForcarIncompleto)"
+            class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
+          >
+            {{ publicandoUnidade ? 'Publicando Unidade...' : ((publicarTargetUnidade?.versao_publicada && publicarTargetUnidade.versao_publicada >= 1) ? `Confirmar Republicação (v${publicarTargetUnidade.versao_publicada + 1})` : 'Confirmar Publicação da Unidade (v1)') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Histórico de Versões Publicadas da Unidade (com preservação das versões anteriores) -->
+    <div v-if="showVersoesUnidadeModal" class="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in" @click.self="showVersoesUnidadeModal = false">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[88vh]">
+        <div class="px-6 py-4 bg-paper-sidebar text-white flex justify-between items-center shrink-0">
+          <div>
+            <h3 class="text-base font-bold">
+              Histórico de Versões Publicadas · {{ versoesTargetUnidade?.uorg_nome || versoesTargetUnidade?.unidade_nome }}
+            </h3>
+            <p class="text-xs text-blue-200">
+              Competência: {{ mesesNomes[selectedMes - 1] }} / {{ selectedAno }} · Todas as versões anteriores são preservadas integralmente
+            </p>
+          </div>
+          <button @click="showVersoesUnidadeModal = false" class="text-white hover:text-gray-300 text-xl font-bold p-1 cursor-pointer">&times;</button>
+        </div>
+
+        <div class="p-6 overflow-y-auto flex-1 space-y-4">
+          <div v-if="loadingVersoesUnidade" class="py-12 text-center text-gray-500 text-xs">
+            Carregando histórico de versões publicadas da unidade...
+          </div>
+
+          <div v-else-if="versoesUnidadeLista.length === 0" class="py-12 text-center text-gray-500 text-xs">
+            Nenhuma versão publicada registrada para esta unidade no período selecionado.
+          </div>
+
+          <template v-else>
+            <!-- Seletor de Versões Publicadas -->
+            <div class="space-y-2">
+              <p class="text-xs font-bold uppercase text-gray-600">Versões Publicadas Registradas ({{ versoesUnidadeLista.length }}):</p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div 
+                  v-for="(v, vIdx) in versoesUnidadeLista" 
+                  :key="v.id"
+                  @click="selectedVersaoSnapshot = v"
+                  class="p-3.5 rounded-xl border transition-all cursor-pointer flex items-start justify-between gap-2"
+                  :class="selectedVersaoSnapshot?.id === v.id ? 'bg-indigo-50/80 border-indigo-400 ring-2 ring-indigo-300' : 'bg-white border-gray-200 hover:bg-gray-50'"
+                >
+                  <div class="space-y-1">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-black" :class="vIdx === 0 ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-slate-200 text-slate-800'">
+                        Versão v{{ v.versao }} {{ vIdx === 0 ? '(Atual)' : '(Versão Anterior Preservada)' }}
+                      </span>
+                      <span v-if="v.is_republicacao" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                        🔄 Republicação após correção
+                      </span>
+                    </div>
+                    <div class="text-[11px] text-gray-600">
+                      📅 Publicada em <b>{{ formatDateTimeBR(v.data_publicacao) }}</b> por <b>{{ v.publicado_por }}</b>
+                    </div>
+                    <div class="text-[10.5px] text-gray-500">
+                      {{ v.total_escalas_publicadas }} de {{ v.total_colaboradores_unidade }} escala(s) incluída(s) nesta versão
+                    </div>
+                    <div v-if="v.motivo_republicacao" class="text-[11px] text-indigo-900 bg-white/80 px-2 py-1 rounded border border-indigo-200 mt-1">
+                      💬 {{ v.motivo_republicacao }}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Detalhe do Snapshot Preservado da Versão Selecionada -->
+            <div v-if="selectedVersaoSnapshot" class="border border-gray-200 rounded-xl overflow-hidden mt-4">
+              <div class="bg-slate-100 px-4 py-2.5 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="font-bold text-slate-800">
+                  📋 Snapshot Preservado da Versão v{{ selectedVersaoSnapshot.versao }} ({{ selectedVersaoSnapshot.uorg_nome }})
+                </div>
+                <div class="text-[11px] text-slate-600 font-mono">
+                  Data da Publicação: {{ formatDateTimeBR(selectedVersaoSnapshot.data_publicacao) }} · Autor: {{ selectedVersaoSnapshot.publicado_por }}
+                </div>
+              </div>
+              <div class="overflow-x-auto max-h-80">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-gray-50 text-gray-700 uppercase font-bold text-[10.5px] border-b border-gray-200">
+                    <tr>
+                      <th class="px-3 py-2">Colaborador (SIAPE)</th>
+                      <th class="px-3 py-2">Cargo / Posto</th>
+                      <th class="px-3 py-2 text-center">Carga Horária</th>
+                      <th class="px-3 py-2">Turnos Alocados na Versão v{{ selectedVersaoSnapshot.versao }}</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100">
+                    <tr v-for="esc in selectedVersaoSnapshot.escalas" :key="esc.funcionario_id" class="hover:bg-gray-50">
+                      <td class="px-3 py-2">
+                        <div class="font-bold text-gray-900">{{ esc.nome }}</div>
+                        <div class="text-[10px] text-gray-500 font-mono">SIAPE: {{ esc.matricula }}</div>
+                      </td>
+                      <td class="px-3 py-2 text-[11px] text-gray-600">
+                        <div>{{ esc.cargo }}</div>
+                        <div class="text-[10px] text-gray-400">Posto: {{ esc.posto_nome }}</div>
+                      </td>
+                      <td class="px-3 py-2 text-center font-mono font-bold text-[11px]">
+                        {{ esc.total_horas_escaladas }}h / {{ esc.carga_horaria_mensal_teto }}h
+                      </td>
+                      <td class="px-3 py-2">
+                        <div class="flex flex-wrap gap-1">
+                          <span 
+                            v-for="d in esc.dias" 
+                            :key="d.dia"
+                            class="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300"
+                          >
+                            D{{ d.dia }}:{{ d.sigla || (d.is_ferias ? 'FE' : '-') }}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end shrink-0">
+          <button 
+            type="button" 
+            @click="showVersoesUnidadeModal = false" 
+            class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -655,12 +1149,13 @@ import {
   CheckCircleIcon,
   ArrowUturnLeftIcon,
   LockOpenIcon,
-  ArrowTopRightOnSquareIcon
+  ArrowTopRightOnSquareIcon,
+  ClockIcon
 } from '@heroicons/vue/24/outline';
 
 import Card from '../components/Card.vue';
 import api from '../services/api';
-import gradeService from '../services/gradeService';
+import gradeService, { GradeMovimentacaoItem, ResumoLoteUnidade, UnidadePublicacaoVersaoItem, HistoricoEscalaPublicadaUnidadeItem } from '../services/gradeService';
 import divgpService, { 
   DivgpSumario, 
   DivgpUnidadeStatusItem, 
@@ -679,8 +1174,35 @@ const currentDate = new Date();
 const selectedMes = ref<number>(currentDate.getMonth() + 1);
 const selectedAno = ref<number>(currentDate.getFullYear());
 
-// Controle de Abas: 'todas_escalas' ou 'unidades'
-const activeTab = ref<'todas_escalas' | 'unidades'>('todas_escalas');
+// Controle de Abas: 'todas_escalas', 'unidades' ou 'historico_escalas'
+const activeTab = ref<'todas_escalas' | 'unidades' | 'historico_escalas'>('todas_escalas');
+const historicoEscalasLista = ref<HistoricoEscalaPublicadaUnidadeItem[]>([]);
+const loadingHistoricoEscalas = ref(false);
+const searchHistoricoUnidade = ref('');
+
+const filteredHistoricoEscalas = computed(() => {
+  const q = searchHistoricoUnidade.value.trim().toLowerCase();
+  if (!q) return historicoEscalasLista.value;
+  return historicoEscalasLista.value.filter(h =>
+    (h.unidade || '').toLowerCase().includes(q) || (h.competencia || '').toLowerCase().includes(q)
+  );
+});
+
+const fetchHistoricoEscalasPublicadas = async () => {
+  loadingHistoricoEscalas.value = true;
+  try {
+    historicoEscalasLista.value = await gradeService.getHistoricoEscalasPublicadasUnidades();
+  } catch (e) {
+    console.error('Erro ao buscar histórico de escalas publicadas:', e);
+  } finally {
+    loadingHistoricoEscalas.value = false;
+  }
+};
+
+const openTabHistoricoEscalas = async () => {
+  activeTab.value = 'historico_escalas';
+  await fetchHistoricoEscalasPublicadas();
+};
 
 // ==========================================
 // Estado Tab 1: Todas as Escalas
@@ -708,13 +1230,68 @@ useSearchFilterState('painel_divgp', {
 const cargosDisponiveis = ref<any[]>([]);
 const uorgsDisponiveis = ref<any[]>([]);
 
-// Contagens de Status
+// Contagens de Status (8 Etapas do Fluxo)
 const countStatusTotal = computed(() => todasEscalasLista.value.length);
+const countStatusRascunho = computed(() => todasEscalasLista.value.filter(e => ['Rascunho', 'Em_Elaboracao', 'Em elaboração'].includes(e.grade_status)).length);
+const countStatusEnviadas = computed(() => todasEscalasLista.value.filter(e => ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao', 'Aguardando revisão'].includes(e.grade_status)).length);
+const countStatusEmRevisao = computed(() => todasEscalasLista.value.filter(e => ['Em_Revisao', 'Em revisão'].includes(e.grade_status)).length);
+const countStatusAguardandoDivgp = computed(() => todasEscalasLista.value.filter(e => ['Aguardando_DIVGP', 'Aguardando DIVGP'].includes(e.grade_status)).length);
+const countStatusEmAnaliseDivgp = computed(() => todasEscalasLista.value.filter(e => ['Em_Analise_DIVGP', 'Em análise DIVGP'].includes(e.grade_status)).length);
+const countStatusDevolvidas = computed(() => todasEscalasLista.value.filter(e => ['Devolvida', 'Devolvida_Correcao', 'Devolvida para correção'].includes(e.grade_status)).length);
+const countStatusAprovadas = computed(() => todasEscalasLista.value.filter(e => e.grade_status === 'Aprovada').length);
 const countStatusPublicadas = computed(() => todasEscalasLista.value.filter(e => e.grade_status === 'Publicada').length);
-const countStatusEnviadas = computed(() => todasEscalasLista.value.filter(e => e.grade_status === 'Enviada_Superior' || e.grade_status === 'Enviada').length);
-const countStatusDevolvidas = computed(() => todasEscalasLista.value.filter(e => e.grade_status === 'Devolvida').length);
-const countStatusRascunho = computed(() => todasEscalasLista.value.filter(e => e.grade_status === 'Rascunho').length);
 const countStatusSemEscala = computed(() => todasEscalasLista.value.filter(e => e.grade_status === 'Sem Escala').length);
+
+const getStatusDisplayLabel = (status?: string | null): string => {
+  const s = (status || '').trim();
+  if (s === 'Publicada') return '🟢 Publicada';
+  if (s === 'Aprovada') return '🟡 Aprovada';
+  if (s === 'Em_Analise_DIVGP' || s === 'Em análise DIVGP') return '💠 Em análise DIVGP';
+  if (s === 'Aguardando_DIVGP' || s === 'Aguardando DIVGP') return '🔷 Aguardando DIVGP';
+  if (s === 'Em_Revisao' || s === 'Em revisão') return '🟣 Em revisão';
+  if (s === 'Enviada_Superior' || s === 'Enviada' || s === 'Aguardando_Revisao' || s === 'Aguardando revisão') return '🔵 Aguardando revisão';
+  if (s === 'Devolvida' || s === 'Devolvida_Correcao' || s === 'Devolvida para correção') return '🟠 Devolvida p/ correção';
+  if (s === 'Rascunho' || s === 'Em_Elaboracao' || s === 'Em elaboração') return '⚪ Em elaboração';
+  return '🔴 Sem Escala';
+};
+
+const getStatusDescricao = (status?: string | null): string => {
+  const s = (status || '').trim();
+  if (s === 'Publicada') return 'Publicada — Escala disponibilizada para consulta';
+  if (s === 'Aprovada') return 'Aprovada — Aprovada para publicação';
+  if (s === 'Em_Analise_DIVGP' || s === 'Em análise DIVGP') return 'Em análise DIVGP — DIVGP está analisando';
+  if (s === 'Aguardando_DIVGP' || s === 'Aguardando DIVGP') return 'Aguardando DIVGP — Lote encaminhado à DIVGP';
+  if (s === 'Em_Revisao' || s === 'Em revisão') return 'Em revisão — Chefia da unidade está revisando';
+  if (s === 'Enviada_Superior' || s === 'Enviada' || s === 'Aguardando_Revisao' || s === 'Aguardando revisão') return 'Aguardando revisão — Enviada à chefia da unidade';
+  if (s === 'Devolvida' || s === 'Devolvida_Correcao' || s === 'Devolvida para correção') return 'Devolvida para correção — Necessita ajuste';
+  if (s === 'Rascunho' || s === 'Em_Elaboracao' || s === 'Em elaboração') return 'Em elaboração — Escala sendo preenchida pelo supervisor';
+  return 'Sem escala cadastrada';
+};
+
+const getStatusBadgeClass = (status?: string | null): string => {
+  const s = (status || '').trim();
+  if (s === 'Publicada') return 'bg-emerald-100 text-emerald-900 border-emerald-300';
+  if (s === 'Aprovada') return 'bg-amber-100 text-amber-900 border-amber-300';
+  if (s === 'Em_Analise_DIVGP' || s === 'Em análise DIVGP') return 'bg-cyan-100 text-cyan-900 border-cyan-300';
+  if (s === 'Aguardando_DIVGP' || s === 'Aguardando DIVGP') return 'bg-indigo-100 text-indigo-900 border-indigo-300';
+  if (s === 'Em_Revisao' || s === 'Em revisão') return 'bg-purple-100 text-purple-900 border-purple-300';
+  if (s === 'Enviada_Superior' || s === 'Enviada' || s === 'Aguardando_Revisao' || s === 'Aguardando revisão') return 'bg-blue-100 text-blue-900 border-blue-300';
+  if (s === 'Devolvida' || s === 'Devolvida_Correcao' || s === 'Devolvida para correção') return 'bg-rose-100 text-rose-900 border-rose-300';
+  if (s === 'Rascunho' || s === 'Em_Elaboracao' || s === 'Em elaboração') return 'bg-gray-100 text-gray-700 border-gray-300';
+  return 'bg-red-50 text-red-800 border-red-200';
+};
+
+const statusMatchesFilter = (itemStatus: string, filterVal: string): boolean => {
+  if (filterVal === 'TODOS') return true;
+  if (filterVal === 'SEM_ESCALA') return itemStatus === 'Sem Escala';
+  if (filterVal === 'Rascunho') return ['Rascunho', 'Em_Elaboracao', 'Em elaboração'].includes(itemStatus);
+  if (filterVal === 'Enviada_Superior') return ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao', 'Aguardando revisão'].includes(itemStatus);
+  if (filterVal === 'Em_Revisao') return ['Em_Revisao', 'Em revisão'].includes(itemStatus);
+  if (filterVal === 'Aguardando_DIVGP') return ['Aguardando_DIVGP', 'Aguardando DIVGP'].includes(itemStatus);
+  if (filterVal === 'Em_Analise_DIVGP') return ['Em_Analise_DIVGP', 'Em análise DIVGP'].includes(itemStatus);
+  if (filterVal === 'Devolvida') return ['Devolvida', 'Devolvida_Correcao', 'Devolvida para correção'].includes(itemStatus);
+  return itemStatus === filterVal;
+};
 
 const uorgsPaiDisponiveis = computed(() => {
   const set = new Set<string>();
@@ -743,13 +1320,8 @@ const uorgsFiltradasSelect = computed(() => {
 const filteredTodasEscalas = computed(() => {
   return todasEscalasLista.value.filter(item => {
     // Filtro por Status
-    if (filterEscalaStatus.value !== 'TODOS') {
-      if (filterEscalaStatus.value === 'SEM_ESCALA' && item.grade_status !== 'Sem Escala') {
-        return false;
-      }
-      if (filterEscalaStatus.value !== 'SEM_ESCALA' && item.grade_status !== filterEscalaStatus.value) {
-        return false;
-      }
+    if (!statusMatchesFilter(item.grade_status, filterEscalaStatus.value)) {
+      return false;
     }
 
     // Filtro por UORG Pai
@@ -838,7 +1410,8 @@ const filteredUnidades = computed(() => {
 const fetchAllData = async () => {
   await Promise.all([
     fetchStatusUnidades(),
-    fetchTodasEscalas()
+    fetchTodasEscalas(),
+    fetchHistoricoEscalasPublicadas()
   ]);
 };
 
@@ -912,11 +1485,31 @@ const openFaltantesModal = async (u: DivgpUnidadeStatusItem) => {
 };
 
 // Ações diretas da DIVGP sobre uma escala
+const iniciarAnaliseEscalaDivgp = async (gradeId: number) => {
+  try {
+    await gradeService.iniciarAnaliseDivgp(gradeId);
+    await fetchAllData();
+  } catch (err: any) {
+    alert('Erro ao iniciar análise DIVGP: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
+const aprovarEscalaDivgp = async (gradeId: number) => {
+  if (!confirm('Deseja aprovar esta escala para publicação (Status: Aprovada)?')) return;
+  try {
+    await gradeService.aprovarGrade(gradeId);
+    alert('Escala aprovada para publicação com sucesso!');
+    await fetchAllData();
+  } catch (err: any) {
+    alert('Erro ao aprovar escala: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
 const publishEscalaDivgp = async (gradeId: number) => {
-  if (!confirm('Deseja homologar e publicar esta escala como oficial para a DIVGP?')) return;
+  if (!confirm('Deseja publicar esta escala e disponibilizá-la para consulta (Status: Publicada)?')) return;
   try {
     await gradeService.publishGrade(gradeId);
-    alert('Escala homologada e publicada com sucesso!');
+    alert('Escala publicada e disponibilizada para consulta com sucesso!');
     await fetchAllData();
   } catch (err: any) {
     alert('Erro ao publicar: ' + (err.response?.data?.detail || err.message));
@@ -924,14 +1517,148 @@ const publishEscalaDivgp = async (gradeId: number) => {
 };
 
 const devolverEscalaDivgp = async (gradeId: number) => {
-  const motivo = prompt('Informe a orientação/motivo para devolução da escala pela DIVGP:');
+  const motivo = prompt('Informe a justificativa obrigatória para devolução da escala para correção:');
   if (motivo === null) return;
+  if (motivo.trim().length < 3) {
+    alert('É obrigatório informar a justificativa de devolução (mínimo de 3 caracteres).');
+    return;
+  }
   try {
-    await gradeService.devolverGrade(gradeId, motivo || undefined);
-    alert('Escala devolvida para ajustes com sucesso!');
+    await gradeService.devolverGrade(gradeId, motivo.trim());
+    alert('Escala devolvida para correção com justificativa registrada!');
     await fetchAllData();
   } catch (err: any) {
     alert('Erro ao devolver: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
+const showHistoricoDivgpModal = ref(false);
+const loadingHistoricoDivgp = ref(false);
+const selectedEscalaHistorico = ref<DivgpEscalaDetalheItem | null>(null);
+const historicoDivgpLista = ref<GradeMovimentacaoItem[]>([]);
+
+const formatDateTimeBR = (isoStr?: string | null): string => {
+  if (!isoStr) return '';
+  try {
+    const dt = new Date(isoStr);
+    if (isNaN(dt.getTime())) return String(isoStr);
+    return dt.toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch {
+    return String(isoStr);
+  }
+};
+
+const openHistoricoEscalaDivgp = async (item: DivgpEscalaDetalheItem) => {
+  if (!item.grade_id) return;
+  selectedEscalaHistorico.value = item;
+  historicoDivgpLista.value = [];
+  showHistoricoDivgpModal.value = true;
+  loadingHistoricoDivgp.value = true;
+  try {
+    historicoDivgpLista.value = await gradeService.getHistoricoGrade(item.grade_id);
+  } catch (e) {
+    console.error('Erro ao carregar histórico:', e);
+  } finally {
+    loadingHistoricoDivgp.value = false;
+  }
+};
+
+// Publicação e Republicação Independente por Unidade + Histórico de Versões Publicadas
+const showPublicarUnidadeModal = ref(false);
+const publicarTargetUnidade = ref<DivgpUnidadeStatusItem | null>(null);
+const loadingResumoPubUnidade = ref(false);
+const resumoPubUnidade = ref<ResumoLoteUnidade | null>(null);
+const pubUnidadeForcarIncompleto = ref(false);
+const pubUnidadeMotivo = ref('');
+const publicarUnidadeError = ref('');
+const publicandoUnidade = ref(false);
+
+const openPublicarUnidadeModal = async (u: DivgpUnidadeStatusItem) => {
+  const targetId = u.uorg_id || u.unidade_id;
+  publicarTargetUnidade.value = u;
+  publicarUnidadeError.value = '';
+  pubUnidadeForcarIncompleto.value = false;
+  pubUnidadeMotivo.value = '';
+  resumoPubUnidade.value = null;
+  showPublicarUnidadeModal.value = true;
+  loadingResumoPubUnidade.value = true;
+  try {
+    resumoPubUnidade.value = await gradeService.getResumoLote(targetId, selectedMes.value, selectedAno.value);
+  } catch (err: any) {
+    publicarUnidadeError.value = err.response?.data?.detail || 'Erro ao carregar diagnóstico da unidade.';
+  } finally {
+    loadingResumoPubUnidade.value = false;
+  }
+};
+
+const confirmarPublicacaoUnidadeIndividual = async () => {
+  if (!publicarTargetUnidade.value) return;
+  const targetId = publicarTargetUnidade.value.uorg_id || publicarTargetUnidade.value.unidade_id;
+  const isRepub = Boolean(publicarTargetUnidade.value.versao_publicada && publicarTargetUnidade.value.versao_publicada >= 1);
+  if (isRepub && pubUnidadeMotivo.value.trim().length < 3) {
+    publicarUnidadeError.value = 'Informe o motivo/observação da republicação após correção (mínimo de 3 caracteres).';
+    return;
+  }
+  publicandoUnidade.value = true;
+  publicarUnidadeError.value = '';
+  try {
+    const res = await divgpService.publicarUnidadeIndividual(targetId, selectedMes.value, selectedAno.value, {
+      forcar_envio_incompleto: pubUnidadeForcarIncompleto.value,
+      motivo_republicacao: pubUnidadeMotivo.value.trim() || undefined
+    });
+    showPublicarUnidadeModal.value = false;
+    alert(res.message || 'Unidade publicada com sucesso!');
+    await fetchAllData();
+  } catch (err: any) {
+    publicarUnidadeError.value = err.response?.data?.detail || err.message || 'Erro ao publicar unidade.';
+  } finally {
+    publicandoUnidade.value = false;
+  }
+};
+
+const reabrirUnidadePublicada = async (u: DivgpUnidadeStatusItem) => {
+  const targetId = u.uorg_id || u.unidade_id;
+  const uNome = u.uorg_nome || u.unidade_nome;
+  const motivo = prompt(`Informe o motivo para reabrir a unidade "${uNome}" para correção (a versão publicada atual v${u.versao_publicada || 1} permanecerá preservada no histórico):`);
+  if (motivo === null) return;
+  try {
+    const res = await divgpService.reabrirUnidadeParaCorrecao(targetId, selectedMes.value, selectedAno.value, motivo.trim() || undefined);
+    alert(res.message || 'Unidade reaberta para correção com sucesso!');
+    await fetchAllData();
+  } catch (err: any) {
+    alert('Erro ao reabrir unidade: ' + (err.response?.data?.detail || err.message));
+  }
+};
+
+const showVersoesUnidadeModal = ref(false);
+const versoesTargetUnidade = ref<DivgpUnidadeStatusItem | null>(null);
+const loadingVersoesUnidade = ref(false);
+const versoesUnidadeLista = ref<UnidadePublicacaoVersaoItem[]>([]);
+const selectedVersaoSnapshot = ref<UnidadePublicacaoVersaoItem | null>(null);
+
+const openVersoesUnidadeModal = async (u: DivgpUnidadeStatusItem) => {
+  const targetId = u.uorg_id || u.unidade_id;
+  versoesTargetUnidade.value = u;
+  versoesUnidadeLista.value = [];
+  selectedVersaoSnapshot.value = null;
+  showVersoesUnidadeModal.value = true;
+  loadingVersoesUnidade.value = true;
+  try {
+    const lista = await divgpService.getVersoesPublicadasUnidade(targetId, selectedMes.value, selectedAno.value);
+    versoesUnidadeLista.value = lista;
+    if (lista.length > 0) {
+      selectedVersaoSnapshot.value = lista[0];
+    }
+  } catch (err) {
+    console.error('Erro ao buscar versões publicadas da unidade:', err);
+  } finally {
+    loadingVersoesUnidade.value = false;
   }
 };
 

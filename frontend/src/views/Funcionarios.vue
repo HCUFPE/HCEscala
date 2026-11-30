@@ -49,11 +49,11 @@
             <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
               <MagnifyingGlassIcon class="h-4 w-4 text-gray-400" />
             </div>
-            <input
+              <input
               v-model="searchQuery"
               type="text"
               class="block w-full pl-9 pr-8 py-2 border border-gray-300 rounded-lg leading-5 bg-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-paper-primary focus:border-paper-primary text-xs sm:text-sm font-medium"
-              placeholder="Nome, SIAPE, Cargo ou Lotação..."
+              placeholder="Nome, Login de Rede, SIAPE, Cargo ou Lotação..."
             />
             <button 
               v-if="searchQuery" 
@@ -145,6 +145,12 @@
                   <span class="text-xs text-gray-500 font-mono">{{ getSortIcon('nome') }}</span>
                 </div>
               </th>
+              <th @click="sortBy('login_rede')" class="px-4 py-3 cursor-pointer hover:bg-gray-200/80 transition-colors" title="Ordenar por Login de Rede (AD / EBSERH)">
+                <div class="flex items-center gap-1">
+                  <span>Login de Rede</span>
+                  <span class="text-xs text-gray-500 font-mono">{{ getSortIcon('login_rede') }}</span>
+                </div>
+              </th>
               <th @click="sortBy('cargo')" class="px-4 py-3 cursor-pointer hover:bg-gray-200/80 transition-colors" title="Ordenar por Cargo">
                 <div class="flex items-center gap-1">
                   <span>Cargo</span>
@@ -180,7 +186,7 @@
           </thead>
           <tbody class="divide-y divide-gray-100">
             <tr v-if="loading" class="animate-pulse">
-              <td colspan="8" class="px-4 py-10 text-center text-gray-500">
+              <td colspan="9" class="px-4 py-10 text-center text-gray-500">
                 <div class="inline-flex items-center gap-2">
                   <ArrowPathIcon class="h-5 w-5 animate-spin text-paper-primary" />
                   <span>Carregando funcionários...</span>
@@ -188,13 +194,24 @@
               </td>
             </tr>
             <tr v-else-if="filteredFuncionarios.length === 0">
-              <td colspan="8" class="px-4 py-10 text-center text-gray-500">
+              <td colspan="9" class="px-4 py-10 text-center text-gray-500">
                 Nenhum funcionário encontrado com os filtros selecionados.
               </td>
             </tr>
             <tr v-else v-for="item in filteredFuncionarios" :key="item.id" class="hover:bg-gray-50/80 transition-colors">
               <td class="px-4 py-3 font-mono font-medium text-gray-800 text-xs sm:text-sm">{{ item.matricula }}</td>
               <td class="px-4 py-3 font-medium text-gray-900">{{ item.nome }}</td>
+              <td class="px-4 py-3 text-xs">
+                <span 
+                  v-if="item.login_rede || getSuggestedLoginRede(item.nome)" 
+                  class="inline-flex items-center gap-1 font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 font-semibold"
+                  :title="item.login_rede ? `Login de Rede AD/EBSERH: ${item.login_rede}` : `Login de rede sugerido: ${getSuggestedLoginRede(item.nome)}`"
+                >
+                  <span class="text-blue-600">@</span>
+                  <span>{{ item.login_rede || getSuggestedLoginRede(item.nome) }}</span>
+                </span>
+                <span v-else class="text-gray-400 italic">-</span>
+              </td>
               <td class="px-4 py-3 text-paper-text font-medium">
                 {{ item.cargo?.nome || '-' }}
               </td>
@@ -339,6 +356,30 @@
                     class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm"
                     placeholder="Nome do colaborador"
                   />
+                </div>
+
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-1 flex items-center justify-between">
+                    <span>Login de Rede (AD / EBSERH)</span>
+                    <button
+                      v-if="form.nome"
+                      type="button"
+                      @click="form.login_rede = getSuggestedLoginRede(form.nome)"
+                      class="text-[11px] text-paper-primary hover:underline font-semibold cursor-pointer"
+                      title="Gerar login padrão nome.sobrenome a partir do nome completo"
+                    >
+                      Sugerir login
+                    </button>
+                  </label>
+                  <div class="relative">
+                    <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 font-mono text-sm">@</span>
+                    <input 
+                      v-model="form.login_rede" 
+                      type="text" 
+                      class="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-paper-primary focus:border-transparent text-sm font-mono lowercase"
+                      placeholder="Ex: nome.sobrenome"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -584,12 +625,37 @@
             </div>
 
             <div v-else class="space-y-4">
-              <!-- Form Novas Férias -->
-              <div class="bg-gray-50/80 p-4 rounded-xl border border-gray-200 shadow-sm">
-                <h5 class="text-xs font-bold text-gray-600 uppercase mb-3 flex items-center gap-1.5">
-                  <PlusIcon class="h-4 w-4 text-paper-primary" />
-                  <span>Registrar Período de Férias</span>
-                </h5>
+              <!-- Aviso de Permissão Somente Leitura para Perfis Não-DIVGP -->
+              <div 
+                v-if="!canManageFerias" 
+                class="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2.5 shadow-xs"
+              >
+                <LockClosedIcon class="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p class="font-bold text-amber-950">Visualização de Férias (Modo Somente Leitura)</p>
+                  <p class="mt-0.5 text-amber-800">
+                    Apenas usuários com perfil <b>DIVGP</b> possuem permissão para inserir, alterar ou corrigir períodos de férias nos colaboradores.
+                  </p>
+                </div>
+              </div>
+
+              <!-- Form Novas / Editar Férias (Exclusivo Perfil DIVGP) -->
+              <div v-if="canManageFerias" class="bg-gray-50/80 p-4 rounded-xl border border-gray-200 shadow-sm">
+                <div class="flex items-center justify-between mb-3">
+                  <h5 class="text-xs font-bold text-gray-600 uppercase flex items-center gap-1.5">
+                    <PencilSquareIcon v-if="editingFeriasId" class="h-4 w-4 text-amber-600" />
+                    <PlusIcon v-else class="h-4 w-4 text-paper-primary" />
+                    <span>{{ editingFeriasId ? 'Alterar / Corrigir Período de Férias (DIVGP)' : 'Registrar Período de Férias (DIVGP)' }}</span>
+                  </h5>
+                  <button
+                    v-if="editingFeriasId"
+                    type="button"
+                    @click="cancelEditFerias"
+                    class="text-xs text-gray-500 hover:text-gray-800 underline cursor-pointer"
+                  >
+                    Cancelar edição
+                  </button>
+                </div>
                 <form @submit.prevent="saveFerias" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                   <div>
                     <label class="block text-xs font-semibold text-gray-600 mb-1">Data Início *</label>
@@ -613,11 +679,13 @@
                     <button 
                       type="submit" 
                       :disabled="savingFerias"
-                      class="w-full bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      :class="editingFeriasId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-paper-primary hover:bg-paper-primary-hover'"
+                      class="w-full text-white px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <ArrowPathIcon v-if="savingFerias" class="h-4 w-4 animate-spin" />
+                      <PencilSquareIcon v-else-if="editingFeriasId" class="h-4 w-4" />
                       <PlusIcon v-else class="h-4 w-4" />
-                      <span>Registrar Férias</span>
+                      <span>{{ editingFeriasId ? 'Salvar Correção' : 'Registrar Férias' }}</span>
                     </button>
                   </div>
                 </form>
@@ -631,19 +699,28 @@
                       <th class="px-4 py-2.5">Data Início</th>
                       <th class="px-4 py-2.5">Data Fim</th>
                       <th class="px-4 py-2.5">Duração (Dias)</th>
-                      <th class="px-4 py-2.5 text-center w-16">Ação</th>
+                      <th v-if="canManageFerias" class="px-4 py-2.5 text-center w-24">Ações</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-gray-100">
                     <tr v-if="!form.ferias?.length">
-                      <td colspan="4" class="px-4 py-6 text-center text-gray-400">Nenhum período de férias cadastrado.</td>
+                      <td :colspan="canManageFerias ? 4 : 3" class="px-4 py-6 text-center text-gray-400">Nenhum período de férias cadastrado.</td>
                     </tr>
-                    <tr v-else v-for="fer in sortedFerias" :key="fer.id" class="hover:bg-gray-50/60 transition-colors">
+                    <tr v-else v-for="fer in sortedFerias" :key="fer.id" class="hover:bg-gray-50/60 transition-colors" :class="{ 'bg-amber-50/60': editingFeriasId === fer.id }">
                       <td class="px-4 py-2.5 font-mono text-xs text-gray-800">{{ formatDateString(fer.data_inicio) }}</td>
                       <td class="px-4 py-2.5 font-mono text-xs text-gray-800">{{ formatDateString(fer.data_fim) }}</td>
                       <td class="px-4 py-2.5 text-xs text-gray-600 font-medium">{{ calculateDays(fer.data_inicio, fer.data_fim) }} dias</td>
-                      <td class="px-4 py-2.5 text-center">
+                      <td v-if="canManageFerias" class="px-4 py-2.5 text-center space-x-1 whitespace-nowrap">
                         <button 
+                          type="button"
+                          @click="startEditFerias(fer)" 
+                          class="text-paper-primary hover:text-paper-primary-hover p-1 rounded hover:bg-blue-50 transition-colors cursor-pointer"
+                          title="Alterar / Corrigir Datas das Férias"
+                        >
+                          <PencilSquareIcon class="h-4 w-4" />
+                        </button>
+                        <button 
+                          type="button"
                           @click="removeFerias(fer.id)" 
                           class="text-red-500 hover:text-red-700 p-1 rounded hover:bg-red-50 transition-colors cursor-pointer"
                           title="Remover Férias"
@@ -766,10 +843,26 @@
 import { ref, reactive, computed, onMounted } from 'vue';
 import { 
   PlusIcon, PencilSquareIcon, TrashIcon, XMarkIcon, 
-  ExclamationCircleIcon, ArrowPathIcon, MagnifyingGlassIcon
+  ExclamationCircleIcon, ArrowPathIcon, MagnifyingGlassIcon,
+  LockClosedIcon, CheckCircleIcon
 } from '@heroicons/vue/24/outline';
 import api from '../services/api';
+import { useAuthStore } from '../stores/auth';
+import gerenciaService, { UserScopeResponse } from '../services/gerenciaService';
 import { useSearchFilterState } from '../composables/useSearchFilterState';
+
+const authStore = useAuthStore();
+const userScope = ref<UserScopeResponse | null>(null);
+
+const canManageFerias = computed(() => {
+  return Boolean(
+    authStore.isDivgp ||
+    authStore.isAdmin ||
+    userScope.value?.is_admin ||
+    userScope.value?.nivel === 'DIVGP_ADMIN' ||
+    userScope.value?.nivel === 'DIGP_ADMIN'
+  );
+});
 
 // Reference lists
 const funcionarios = ref<any[]>([]);
@@ -821,6 +914,7 @@ const form = reactive({
   id: null as number | null,
   matricula: '',
   nome: '',
+  login_rede: '',
   cargo_id: '' as number | string,
   carga_horaria: 40 as number,
   vinculo_id: null as number | null,
@@ -828,6 +922,22 @@ const form = reactive({
   lotacoes: [] as any[],
   ferias: [] as any[]
 });
+
+const getSuggestedLoginRede = (nomeCompleto?: string | null): string => {
+  if (!nomeCompleto) return '';
+  const semAcento = String(nomeCompleto)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  const partes = semAcento
+    .split(/\s+/)
+    .map(p => p.replace(/[^a-z0-9]/g, ''))
+    .filter(p => p && !['de', 'da', 'do', 'das', 'dos', 'e'].includes(p));
+  if (partes.length === 0) return '';
+  if (partes.length === 1) return partes[0];
+  return `${partes[0]}.${partes[partes.length - 1]}`;
+};
 
 // Sub-forms
 const lotacaoForm = reactive({
@@ -845,13 +955,14 @@ const closeLotacaoDataFim = ref('');
 const savingCloseLotacao = ref(false);
 const closeLotacaoError = ref('');
 
+const editingFeriasId = ref<number | null>(null);
 const feriasForm = reactive({
   data_inicio: '',
   data_fim: ''
 });
 
 // Sorting state
-type SortableFuncionarioColumn = 'matricula' | 'nome' | 'cargo' | 'carga_horaria' | 'vinculo' | 'escala' | 'lotacao';
+type SortableFuncionarioColumn = 'matricula' | 'nome' | 'login_rede' | 'cargo' | 'carga_horaria' | 'vinculo' | 'escala' | 'lotacao';
 const sortColumn = ref<SortableFuncionarioColumn>('nome');
 const sortDirection = ref<'asc' | 'desc'>('asc');
 
@@ -1114,6 +1225,7 @@ const filteredFuncionarios = computed(() => {
     if (searchQuery.value.trim()) {
       const lower = searchQuery.value.toLowerCase().trim();
       const matchNome = (f.nome || '').toLowerCase().includes(lower);
+      const matchLoginRede = (f.login_rede || getSuggestedLoginRede(f.nome) || '').toLowerCase().includes(lower);
       const matchMatr = (f.matricula || '').toLowerCase().includes(lower);
       const matchCargo = (f.cargo?.nome || '').toLowerCase().includes(lower);
       const matchVinculo = (f.vinculo?.nome || '').toLowerCase().includes(lower);
@@ -1125,7 +1237,7 @@ const filteredFuncionarios = computed(() => {
         return uNome.includes(lower) || uSigla.includes(lower) || p.includes(lower);
       });
 
-      if (!matchNome && !matchMatr && !matchCargo && !matchVinculo && !matchLotacao) {
+      if (!matchNome && !matchLoginRede && !matchMatr && !matchCargo && !matchVinculo && !matchLotacao) {
         return false;
       }
     }
@@ -1143,6 +1255,9 @@ const filteredFuncionarios = computed(() => {
     } else if (sortColumn.value === 'nome') {
       valA = a.nome || '';
       valB = b.nome || '';
+    } else if (sortColumn.value === 'login_rede') {
+      valA = a.login_rede || getSuggestedLoginRede(a.nome) || '';
+      valB = b.login_rede || getSuggestedLoginRede(b.nome) || '';
     } else if (sortColumn.value === 'cargo') {
       valA = a.cargo?.nome || '';
       valB = b.cargo?.nome || '';
@@ -1218,10 +1333,15 @@ const fetchData = async () => {
       api.get('/api/vinculos'),
       api.get('/api/escalas'),
       api.get('/api/uorgs'),
-      api.get('/api/postos')
+      api.get('/api/postos'),
+      gerenciaService.getMyScope()
     ]);
 
-    const [resFunc, resCar, resVin, resEsc, resUni, resPos] = results;
+    const [resFunc, resCar, resVin, resEsc, resUni, resPos, resScope] = results;
+
+    if (resScope.status === 'fulfilled' && resScope.value) {
+      userScope.value = resScope.value;
+    }
 
     if (resFunc.status === 'fulfilled') {
       funcionarios.value = Array.isArray(resFunc.value.data) ? resFunc.value.data : [];
@@ -1261,6 +1381,7 @@ const openModal = (item: any = null) => {
     form.id = item.id;
     form.matricula = item.matricula || '';
     form.nome = item.nome || '';
+    form.login_rede = item.login_rede || getSuggestedLoginRede(item.nome) || '';
     form.cargo_id = item.cargo_id || (item.cargo?.id ?? '');
     form.carga_horaria = Number(item.carga_horaria || item.cargo?.carga_horaria || 40);
     form.vinculo_id = item.vinculo_id || (item.vinculo?.id ?? null);
@@ -1271,6 +1392,7 @@ const openModal = (item: any = null) => {
     form.id = null;
     form.matricula = '';
     form.nome = '';
+    form.login_rede = '';
     form.cargo_id = '';
     form.carga_horaria = 40;
     form.vinculo_id = null;
@@ -1284,6 +1406,7 @@ const openModal = (item: any = null) => {
   lotacaoForm.data_inicio = '2025-01-01';
   lotacaoForm.data_fim = '';
 
+  editingFeriasId.value = null;
   feriasForm.data_inicio = '';
   feriasForm.data_fim = '';
 
@@ -1292,6 +1415,7 @@ const openModal = (item: any = null) => {
 
 const closeModal = () => {
   isModalOpen.value = false;
+  editingFeriasId.value = null;
   modalError.value = '';
   modalSuccess.value = '';
 };
@@ -1334,9 +1458,12 @@ const saveFuncionario = async () => {
       return;
     }
 
+    const trimmedLoginRede = (form.login_rede || getSuggestedLoginRede(trimmedNome) || '').trim().toLowerCase();
+
     const payload = {
       matricula: trimmedMatricula,
       nome: trimmedNome,
+      login_rede: trimmedLoginRede || null,
       cargo_id: Number(form.cargo_id),
       carga_horaria: Number(form.carga_horaria) || 40,
       vinculo_id: form.vinculo_id ? Number(form.vinculo_id) : null,
@@ -1550,8 +1677,28 @@ const removeLotacao = async (lotacaoId: number) => {
   }
 };
 
-// Save Férias
+// Edit / Save Férias (Exclusivo DIVGP)
+const startEditFerias = (fer: any) => {
+  if (!canManageFerias.value) return;
+  editingFeriasId.value = Number(fer.id);
+  feriasForm.data_inicio = String(fer.data_inicio || '').substring(0, 10);
+  feriasForm.data_fim = String(fer.data_fim || '').substring(0, 10);
+  modalError.value = '';
+  modalSuccess.value = '';
+};
+
+const cancelEditFerias = () => {
+  editingFeriasId.value = null;
+  feriasForm.data_inicio = '';
+  feriasForm.data_fim = '';
+  modalError.value = '';
+};
+
 const saveFerias = async () => {
+  if (!canManageFerias.value) {
+    modalError.value = 'Apenas usuários com perfil DIVGP podem inserir ou alterar períodos de férias.';
+    return;
+  }
   if (!form.id) {
     modalError.value = 'Funcionário não identificado.';
     return;
@@ -1575,19 +1722,27 @@ const saveFerias = async () => {
       data_fim: feriasForm.data_fim
     };
 
-    await api.post(`/api/funcionarios/${form.id}/ferias`, payload);
+    const wasEditing = Boolean(editingFeriasId.value);
+    if (editingFeriasId.value) {
+      await api.put(`/api/funcionarios/${form.id}/ferias/${editingFeriasId.value}`, payload);
+    } else {
+      await api.post(`/api/funcionarios/${form.id}/ferias`, payload);
+    }
 
     const resFunc = await api.get(`/api/funcionarios/${form.id}`);
     form.ferias = resFunc.data.ferias || [];
 
+    editingFeriasId.value = null;
     feriasForm.data_inicio = '';
     feriasForm.data_fim = '';
 
-    modalSuccess.value = 'Período de férias registrado com sucesso!';
+    modalSuccess.value = wasEditing
+      ? 'Período de férias atualizado e validação de escala sincronizada automaticamente!'
+      : 'Período de férias registrado e validação de escala sincronizada com sucesso!';
     await fetchData();
   } catch (err: any) {
-    console.error('Erro ao registrar férias:', err);
-    modalError.value = err.response?.data?.detail || 'Erro ao registrar férias.';
+    console.error('Erro ao salvar férias:', err);
+    modalError.value = err.response?.data?.detail || 'Erro ao salvar período de férias.';
   } finally {
     savingFerias.value = false;
   }
@@ -1595,13 +1750,20 @@ const saveFerias = async () => {
 
 // Remove Férias
 const removeFerias = async (feriasId: number) => {
+  if (!canManageFerias.value) {
+    modalError.value = 'Apenas usuários com perfil DIVGP podem remover períodos de férias.';
+    return;
+  }
   if (!confirm('Deseja remover este registro de férias?')) return;
 
   try {
     await api.delete(`/api/funcionarios/${form.id}/ferias/${feriasId}`);
     const resFunc = await api.get(`/api/funcionarios/${form.id}`);
     form.ferias = resFunc.data.ferias || [];
-    modalSuccess.value = 'Registro de férias removido com sucesso.';
+    if (editingFeriasId.value === feriasId) {
+      cancelEditFerias();
+    }
+    modalSuccess.value = 'Registro de férias removido e validação de escala atualizada com sucesso.';
     await fetchData();
   } catch (err: any) {
     console.error('Erro ao remover férias:', err);

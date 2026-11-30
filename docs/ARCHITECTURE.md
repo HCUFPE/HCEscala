@@ -84,105 +84,113 @@ O sistema adota uma arquitetura em camadas desacoplada com injeção de dependê
        │ 1:N
        ├─────────────────────────────────┐
        ▼                                 ▼
-┌──────────────┐                 ┌───────────────┐
-│    Grades    │                 │     Ferias    │
-│ - mes, ano   │                 │ - data_inicio │
-│ - status     │                 │ - data_fim    │
-└──────┬───────┘                 └───────────────┘
-       │ 1:N
-       ▼
-┌──────────────┐
-│  GradeDias   │
-│ - dia (1-31) │
-│ - escala_id  │
-│ - sigla      │
-└──────────────┘
+┌──────────────────────┐         ┌───────────────┐
+│        Grades        │         │     Ferias    │
+│ - mes, ano, status   │         │ - data_inicio │
+│ - enviado_por/data   │         │ - data_fim    │
+│ - revisado_por/data  │         │ (Excl. DIVGP) │
+│ - aprovado_por/data  │         └───────────────┘
+│ - devolvido_por/just │
+└──────┬──────────┬────┘
+       │ 1:N      │ 1:N
+       ▼          ▼
+┌──────────────┐ ┌─────────────────────┐   ┌───────────────────────────┐
+│  GradeDias   │ │ GradeMovimentacoes  │   │ UnidadePublicacaoVersoes  │
+│ - dia (1-31) │ │ - status_anterior   │   │ - uorg_id, mes, ano       │
+│ - escala_id  │ │ - status_novo, acao │   │ - versao (1, 2...)        │
+│ - sigla      │ │ - usuario, data_hora│   │ - is_republicacao         │
+└──────────────┘ │ - justificativa     │   │ - snapshot_json (Imutável)│
+                 └─────────────────────┘   └───────────────────────────┘
 ```
 
 ---
 
-## 4. Matriz de Perfis (4 Papéis) e Sequência de Aprovação da Escala
+## 4. Fluxo Formal de Aprovação (8 Etapas) e Controle de Envio por Lote
 
-O sistema opera com **4 papéis formais de acesso e autoridade**, atendendo com precisão à governança de escalas do hospital:
+O sistema implementa um fluxo formal de aprovação com **8 etapas controladas**, rastreabilidade nominal/temporal e histórico de movimentações:
 
-| Papel | Escopo / Nível | Responsabilidades e Ações Permitidas |
-| :--- | :--- | :--- |
-| **1. Supervisor de Posto de Serviço** | `POSTO` (ou múltiplos postos) | • Elabora manualmente ou copia a escala dos colaboradores lotados nos seus postos de serviço.<br>• A escala permanece com status inicial **⚪ Em Elaboração** (`Rascunho`).<br>• Pode ajustar turnos e plantões respeitando os tetos contratuais.<br>• Ao finalizar, clica no botão **"Aprovar para Unidade"** (ou em lote via **"Aprovar Todas para Unidade"**) para submeter à validação da chefia da unidade. |
-| **2. Gerente da Unidade** | `UORG` / Unidade (e subordinadas) | • Valida as escalas de todos os postos de serviço da sua unidade.<br>• **Se houver inconsistência:** Devolve a escala para ajuste do supervisor (**"Devolver para Correção do Chefe do Posto"**), que assume status **🟠 Devolvida para Posto**.<br>• **Se estiverem todas corretas:** Homologa e despacha para a divisão de pessoal acionando **"Enviar para DIVGP"** (ou em lote **"Enviar Todas para DIVGP"**). |
-| **3. Gerente da DIVGP** | `DIVGP_ADMIN` / Divisão de Gestão de Pessoas | • Analisa tecnicamente as escalas consolidadas enviadas por todas as unidades do hospital.<br>• Pode **homologar e disponibilizar para visualização pelo usuário externo/final** (**🟢 Publicada**). Uma vez publicada, a escala torna-se oficial e fica bloqueada contra edições de supervisores e chefes de unidade.<br>• Se detectar alguma desconformidade antes da publicação oficial, pode **devolver com apontamentos** para adequação. |
-| **4. Administrador do Sistema** | `ADMIN` / TI (Acesso Total) | • Possui acesso irrestrito a todas as funcionalidades do sistema (gestão de UORGs, postos, funcionários, atribuição de chefias/gerências e legendas).<br>• Pode cadastrar, aprovar, devolver, publicar e reabrir escalas em qualquer unidade ou posto a qualquer momento. |
+### 4.1. As 8 Etapas do Fluxo de Aprovação
 
-### Fluxo da Esteira de Aprovação
+| Etapa | Status Exibido | Código Interno | Descrição | Responsável pela Ação |
+| :---: | :--- | :--- | :--- | :--- |
+| **1** | ⚪ **Em elaboração** | `Rascunho` / `Em_Elaboracao` | Escala sendo preenchida pelo supervisor | Supervisor de Posto / Chefia |
+| **2** | 🔵 **Aguardando revisão** | `Enviada_Superior` / `Aguardando_Revisao` | Enviada à chefia da unidade | Supervisor (`Enviar p/ Revisão` ou Lote) |
+| **3** | 🟣 **Em revisão** | `Em_Revisao` | Chefia da unidade está revisando | Chefia da Unidade (`Iniciar Revisão`) |
+| **4** | 🔷 **Aguardando DIVGP** | `Aguardando_DIVGP` | Lote encaminhado à DIVGP | Chefia da Unidade (`Encaminhar à DIVGP` ou Lote) |
+| **5** | 💠 **Em análise DIVGP** | `Em_Analise_DIVGP` | DIVGP está analisando | DIVGP (`Iniciar Análise DIVGP`) |
+| **6** | 🟠 **Devolvida para correção** | `Devolvida` / `Devolvida_Correcao` | Necessita ajuste (com justificativa obrigatória) | Chefia da Unidade ou DIVGP (`Devolver`) |
+| **7** | 🟡 **Aprovada** | `Aprovada` | Aprovada para publicação | DIVGP (`Aprovar`) |
+| **8** | 🟢 **Publicada** | `Publicada` | Escala disponibilizada para consulta (bloqueada) | DIVGP (`Publicar` ou `Publicar Lote`) |
 
-```
-┌─────────────────────────────────┐
-│ 1. SUPERVISOR DO POSTO          │
-│   (Elaboração manual ou cópia)  │
-└────────────────┬────────────────┘
-                 │ Cadastra / Copia Escala
-                 ▼
-       [ ⚪ Em Elaboração ] (Rascunho)
-                 │
-                 │ Ação: "Aprovar para Unidade"
-                 ▼
-┌─────────────────────────────────┐
-│ 2. GERENTE DA UNIDADE           │◄─────────────────────┐
-│    (Validação de todos postos)  │                      │
-└────────────────┬────────────────┘                      │
-                 │                                       │
-        ┌────────┴────────┐                              │ Devolver para Correção
-        │ Há pendência?   ├───────── Sim ────────────────┘ (Status: 'Devolvida para Posto')
-        └────────┬────────┘
-                 │ Não (Tudo aprovado)
-                 │ Ação: "Enviar para DIVGP"
-                 ▼
-┌─────────────────────────────────┐
-│ 3. GERENTE DA DIVGP             │◄─────────────────────┐
-│    (Análise e Homologação)      │                      │
-└────────────────┬────────────────┘                      │ Devolver para Ajuste
-                 │                                       │ (Retorna para Unidade)
-        ┌────────┴────────┐                              │
-        │ Em conformidade?├───────── Não ────────────────┘
-        └────────┬────────┘
-                 │ Sim (Aprovação Final)
-                 │ Ação: "Homologar & Publicar"
-                 ▼
-      [ 🟢 Publicada (DIVGP) ]
-(Oficializada, visível para usuário final e bloqueada para alterações)
-                 ▲
-                 │ Reabertura Excepcional
-┌────────────────┴────────────────┐
-│ 4. ADMINISTRADOR DO SISTEMA     │ (Permissão irrestrita em todas as telas e fluxos)
-└─────────────────────────────────┘
-```
+### 4.2. Controle de Envio por Lote e Rastreabilidade
 
-1. **Em Elaboração (Rascunho):**
-   - Criada pelo Supervisor de Posto de Serviço manualmente ou através da ferramenta de **Cópia de Escala**.
-   - Permite edições de plantões e turnos de acordo com a carga horária do colaborador.
-
-2. **Aprovação para a Unidade (`Enviada_Superior`):**
-   - Finalizada a elaboração no posto, o Chefe do Posto aciona o botão **"Aprovar para Unidade"** (individual ou em lote via **"Aprovar Todas para Unidade"**).
-   - A escala é encaminhada para a alçada do Chefe da Unidade.
-
-3. **Conferência e Devolução / Envio à DIVGP:**
-   - O Chefe da Unidade avalia todos os postos de serviço sob sua responsabilidade.
-   - **Caso haja erro/divergência:** O gestor utiliza a ação **"Devolver para Correção do Chefe do Posto"** registrando o motivo no histórico. A escala volta ao posto com status **Devolvida para Posto**.
-   - **Estando em conformidade:** O gestor aciona **"Enviar para DIVGP"** (individual ou em lote via **"Enviar Todas para DIVGP"**).
-
-4. **Publicação Institucional (`Publicada`):**
-   - A escala é homologada, oficializada para todo o hospital e **bloqueada para alterações**, permitindo consulta externa e auditabilidade.
-   - **Reabertura (Admin / DIVGP):** Apenas administradores ou a própria DIVGP possuem permissão especial para reabrir escalas publicadas em caso de retificações excepcionais.
+1. **Diagnóstico Prévio do Conjunto de Escalas da Unidade (`GET /api/grades/resumo-lote`):**
+   - Contabiliza o total de colaboradores ativos na unidade, escalas prontas para envio, colaboradores sem escala preenchida e escalas com divergência de carga horária.
+   - **Impedimento por Divergência de Carga Horária:** O sistema bloqueia o envio individual ou em lote se houver colaborador com carga horária planejada divergente da carga horária contratual sem justificativa registrada no campo `Observações`.
+   - **Impedimento / Alerta de Lote Incompleto:** Caso existam colaboradores lotados na unidade sem escala cadastrada (ou sem dias alocados), o sistema alerta nominalmente sobre os faltantes e impede o envio padrão, exigindo confirmação explícita e justificativa obrigatória do lote caso o gestor precise realizar envio parcial.
+2. **Rastreabilidade de Envio, Revisão, Aprovação e Devolução:**
+   - **Envio:** grava `enviado_por` e `data_envio`.
+   - **Revisão:** grava `revisado_por` e `data_revisao`.
+   - **Aprovação e Publicação:** grava `aprovado_por`, `data_aprovacao`, `publicado_por` e `data_publicacao`.
+   - **Devolução para Correção:** exige justificativa obrigatória e grava `devolvido_por`, `data_devolucao` e `justificativa_devolucao`.
+3. **Histórico de Movimentações (`grade_movimentacoes`):**
+   - Todas as transições individuais ou por lote registram um evento imutável em `grade_movimentacoes` (além de `audit_logs`), consultável por escala (`GET /api/grades/{id}/historico`) ou por lote da unidade (`GET /api/grades/historico-lote`).
+4. **Publicação Independente por Unidade e Histórico de Versões Publicadas (`unidade_publicacao_versoes`):**
+   - A DIVGP publica cada unidade individualmente (`POST /api/divgp/unidades/{unidade_id}/publicar` ou `POST /api/grades/publicar-lote`), sem depender da conclusão das demais unidades do hospital.
+   - Cada publicação gera uma versão numerada (`v1`, `v2`, `v3`...) na tabela `unidade_publicacao_versoes`, armazenando identificação da unidade (`uorg_id`, `uorg_nome`, `uorg_pai_nome`), data/hora da publicação (`data_publicacao`), autor (`publicado_por`) e o snapshot completo em JSON (`snapshot_json`) de todas as escalas e dias daquela versão.
+   - Caso seja necessária correção após a publicação, a DIVGP pode reabrir a unidade (`POST /api/divgp/unidades/{unidade_id}/reabrir-correcao`), realizar os ajustes e **republicar** a unidade (`is_republicacao = True`), gerando uma nova versão `v(N+1)` e preservando integralmente a versão anterior `v(N)` para fins de histórico (`GET /api/divgp/unidades/{unidade_id}/versoes-publicadas`).
+5. **Consulta Pública das Escalas (`/consulta-publica` e `/api/consulta-publica/*`):**
+   - Acesso público sem exigência de login (`meta: { isPublic: true, layout: 'PublicLayout' }`).
+   - Isolamento estrito no backend (`Grade.status == "Publicada"` e `apenas_publicadas=True`): escalas em qualquer outro status jamais são retornadas.
+   - Permite consulta por Unidade, Posto de Serviço, Colaborador, Mês e Ano (incluindo períodos anteriores), visualização web, impressão, geração de PDF institucional A4 Paisagem e consulta ao histórico de versões publicadas.
+6. **Histórico Estruturado de Escalas Publicadas (`Unidade | Competência | Versão | Publicação`):**
+   - Endpoints `GET /api/grades/historico-escalas-publicadas` e `GET /api/consulta-publica/historico-unidades` consolidam o histórico de meses anteriores na estrutura padronizada `Unidade | Competência (ex: Outubro/2026) | Versão (1, 2...) | Publicação (Publicada / Republicada)`, permitindo abrir diretamente a grade publicada da competência ou o snapshot histórico preservado de qualquer versão.
+7. **Alertas e Inconsistências (5.2) e Painel de Conferência da Unidade (5.3):**
+   - **Validações (5.2):** Bloqueio de lançamento em férias (`FE`), bloqueio de código de escala inexistente, bloqueio de código incompatível com o cargo, bloqueio de duplicidade no mesmo dia (na mesma grade ou entre unidades/lotações), alerta de escala incompleta antes do envio e apresentação detalhada de divergência de carga horária (`detalhamento_carga_horaria` e `alertas_inconsistencias`).
+   - **Painel de Conferência da Unidade (5.3):** Exibido antes do envio do lote para a chefia da unidade ou DIVGP (`GET /api/grades/resumo-lote`), apresentando os 7 indicadores obrigatórios: Total de colaboradores, Quantidade de escalas preenchidas, Escalas pendentes, Colaboradores com férias, Colaboradores com divergência de carga horária (com detalhamento), Pendências de revisão e Pendências impeditivas.
 
 ---
 
-## 5. Regras de Cópia de Escala
+## 5. Regras de Férias, Carga Horária, Código `ABONO` e Cópia de Escala
 
-A funcionalidade de replicação mensal de escalas foi projetada para garantir agilidade operacional sem gerar sobreposições indevidas:
-- **Origem Dinâmica:** Carrega automaticamente todos os colaboradores filtrados na tela de escala, permitindo selecionar todos ou escolher colaboradores pontualmente.
-- **Correspondência 1-para-1:** Cada colaborador tem sua escala replicada diretamente para **ele mesmo** no mês de destino, **preservando o seu posto de serviço de lotação**.
-- **Filtro de Férias e Afastamentos:** Plantões da origem marcados como Férias (`FE`), Feriados (`FR`/`FD0`), Licenças/Afastamentos (`LM`, `LP`, `A`, `FJ`, etc.) ou Abonos (`AB`) **não são copiados** como turnos de trabalho.
-- **Respeito ao Calendário de Destino:** Se o dia no mês alvo for feriado oficial cadastrado ou se o colaborador possuir férias agendadas no período destino, o sistema não insere plantão de trabalho sobre esses dias.
-- **Status Inicial:** As escalas geradas por cópia entram sempre com o status **⚪ Em Elaboração (Rascunho)** para que o chefe do posto realize as conferências necessárias antes de aprovar para a unidade.
+### 5.1. Fonte Única de Férias, Importação Controlada, Bloqueio e Gestão Exclusiva DIVGP
+- **Fonte Única e Origem Oficial (`funcionarios_ferias`):** Consolida todos os períodos de férias dos colaboradores com rastreabilidade de origem oficial (`origem_dados`: `CADASTRO_DIVGP`, `IMPORTACAO_PLANILHA` ou `INTEGRACAO_RH`), `lote_importacao`, `observacao` e identificação do usuário responsável pela atualização (`login`, `data_alteracao`).
+- **Processo Controlado de Importação (`POST /api/funcionarios/ferias/importar-lote`):** Caso a integração direta com o sistema de origem (SIGEPE/RH) não esteja ativa em tempo real, a DIVGP dispõe de um importador controlado em lote (CSV/TSV/Planilha) com modo de **Pré-Validação (`apenas_validar=True`)** e confirmação de importação.
+- **Reflexo Funcional e Atualização Automática na Escala:** Toda inclusão, importação ou alteração de datas de férias dispara `_sincronizar_ferias_grades` (e `POST /api/funcionarios/ferias/ressincronizar-escalas`), atualizando ou materializando automaticamente os dias `FE` na tela de elaboração da escala e exibindo os períodos vigentes (`ferias_periodos`) diretamente na linha do colaborador.
+- **Bloqueio de Inclusão de Escala em Férias:** O sistema não permite incluir qualquer código de trabalho em datas compreendidas no período de férias vigente do colaborador (`data_inicio <= data <= data_fim`), mantendo os dias marcados como `FE` (Férias) tanto na criação/edição quanto na cópia de escala.
+- **Permissão Exclusiva DIVGP:** Apenas usuários com perfil `DIVGP` podem cadastrar (`POST`), importar em lote, alterar/corrigir (`PUT /api/funcionarios/{id}/ferias/{ferias_id}`) ou excluir (`DELETE`) períodos de férias dos colaboradores. Os demais perfis possuem acesso somente para visualização.
+
+### 5.2. Cálculo de Carga Horária Contratual, Código Único `ABONO`, Alertas (5.2) e Painel de Conferência (5.3)
+
+- **Cálculo Contratual vs. Planejado:** Compara a soma das horas dos turnos alocados na grade (e em outras unidades, quando o colaborador possui múltiplas lotações) com o teto mensal contratual calculado a partir da jornada semanal (`20h`, `24h`, `30h`, `36h`, `40h`).
+- **Código Único `ABONO`:** Não possui faixa fixa de horas própria. A quantidade de horas contabilizada para `ABONO` é determinada dinamicamente conforme a carga horária correspondente ao dia do colaborador (`obter_horas_abono_colaborador`: jornada diária de `4h`, `6h` ou `8h` para diaristas, ou jornada de plantão como `12h` para plantonistas). O cadastro de códigos duplicados de abono é bloqueado.
+- **Matriz de Alertas e Inconsistências (5.2):**
+
+| Validação | Regra e Comportamento no Sistema |
+| :--- | :--- |
+| **Colaborador de férias** | **Impedir lançamento:** Bloqueia qualquer código diferente de `FE` nos dias compreendidos nas férias vigentes do colaborador (`_validar_bloqueio_ferias`). |
+| **Carga horária excedida** | **Alertar ou impedir conforme regra:** Sinaliza em tempo real (`⚠️ +Xh`) e impede o salvamento/envio acima do teto contratual (`_validar_carga_horaria`). |
+| **Carga horária insuficiente** | **Alertar:** Sinaliza déficit (`⚠️ Faltam Xh`) e bloqueia o envio para revisão/aprovação caso não haja justificativa registrada no campo `Observações`. |
+| **Código de escala inexistente** | **Impedir lançamento:** Valida todos os lançamentos contra as tabelas `Escala` e `Legenda`, recusando códigos não cadastrados com HTTP 400 (`_validar_regras_escala`). |
+| **Código incompatível** | **Alertar ou impedir:** Impede plantões médicos 24h (`DN*`, `P24`) para cargos não médicos e escalas assistenciais (`D*`, `N*`, `apenas_assistenciais`) para cargos administrativos. |
+| **Duplicidade no mesmo dia** | **Impedir ou alertar conforme regra:** Impede múltiplos lançamentos para o mesmo dia na grade e bloqueia conflitos de plantão no mesmo dia civil em outra unidade/posto do colaborador. |
+| **Escala incompleta** | **Alertar antes do envio:** Sinaliza escalas com dias em branco (`escala_incompleta_dias`) e colaboradores da unidade sem escala preenchida antes do envio do lote. |
+| **Divergência de carga horária** | **Apresentar detalhamento:** Retorna `detalhamento_carga_horaria` em cada linha e na tabela dedicada do Painel de Conferência (carga planejada × contratual, regime, diferença e status da justificativa). |
+
+- **Painel de Conferência da Unidade (5.3 — `GET /api/grades/resumo-lote`):**
+  - Exibido antes do envio da escala para a chefia da unidade ou DIVGP (e acessível a qualquer momento pelo botão **`📋 Painel de Conferência`**), contendo:
+    1. **Total de colaboradores** (`total_colaboradores`)
+    2. **Quantidade de escalas preenchidas** (`total_escalas_preenchidas`)
+    3. **Escalas pendentes** (`total_escalas_pendentes` e lista nominal `sem_escala`)
+    4. **Colaboradores com férias** (`total_colaboradores_ferias` e lista nominal `colaboradores_ferias`)
+    5. **Colaboradores com divergência de carga horária** (`total_todas_divergencias_ch`, `total_divergentes_ch` e detalhamento `todas_divergencias_ch`)
+    6. **Pendências de revisão** (`total_pendencias_revisao` e lista nominal `pendencias_revisao`)
+    7. **Pendências impeditivas** (`total_pendencias_impeditivas` e lista nominal `pendencias_impeditivas`)
+
+### 5.3. Regras de Cópia de Escala
+- **Origem Dinâmica e Correspondência 1-para-1:** Cada colaborador tem sua escala replicada para ele mesmo no mês de destino, preservando o posto de serviço.
+- **Filtro de Férias, Feriados, Afastamentos e Abonos:** Dias marcados como Férias (`FE`), Feriados (`FR`/`FD0`), Licenças/Afastamentos (`LM`, `LP`, `A`, `FJ`, etc.) ou Abono (`ABONO`) **não são copiados** como turnos de trabalho.
+- **Respeito às Férias e Feriados de Destino:** Se o colaborador estiver em férias vigentes em dias do mês de destino, o sistema preenche automaticamente `FE` e bloqueia a cópia de plantão para aquelas datas.
 
 ---
 
