@@ -70,7 +70,7 @@ cd ..
 
 # 6. Execução da aplicação em foreground
 IP="0.0.0.0"
-PORT="8000"
+PORT="${PORT:-8080}"
 LOCAL_IP=$(hostname -I | awk '{print $1}')
 
 echo -e "\n${BLUE}==================================================${NC}"
