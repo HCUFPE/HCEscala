@@ -93,7 +93,27 @@ class GradeResponse(GradeBase):
 class LotacaoItemInfo(BaseModel):
     unidade_id: Optional[int] = None
     unidade_nome: str
+    posto_id: Optional[int] = None
     posto_nome: str
+    is_atual: bool = False
+
+class OutraAlocacaoDiaItemResponse(BaseModel):
+    sigla: str
+    uorg_id: Optional[int] = None
+    posto_id: Optional[int] = None
+    unidade_nome: str
+    posto_nome: Optional[str] = None
+    horas: float = 0.0
+    descricao: Optional[str] = None
+    is_atual: bool = False
+
+class AlocacaoDiaCompletaItemResponse(BaseModel):
+    sigla: str
+    uorg_id: Optional[int] = None
+    posto_id: Optional[int] = None
+    local_nome: str
+    posto_nome: Optional[str] = None
+    horas: float = 0.0
     is_atual: bool = False
 
 class DiaMatrixItem(BaseModel):
@@ -102,12 +122,22 @@ class DiaMatrixItem(BaseModel):
     escala_id: Optional[int] = None
     descricao: Optional[str] = None
     horas: float = 0.0
+    horas_outras: float = 0.0
     is_ferias: bool = False
     is_feriado: bool = False
     feriado_nome: Optional[str] = None
     outra_unidade_sigla: Optional[str] = None
     outra_unidade_nome: Optional[str] = None
     is_outra_unidade: bool = False
+    outras_alocacoes: List[OutraAlocacaoDiaItemResponse] = []
+    todas_alocacoes_dia: List[AlocacaoDiaCompletaItemResponse] = []
+
+class AlertaInconsistenciaMatrixItemResponse(BaseModel):
+    codigo: str
+    severidade: str
+    comportamento: str
+    mensagem: str
+    detalhe: Optional[str] = None
 
 class FeriasPeriodoMatrixItem(BaseModel):
     id: int
@@ -142,6 +172,12 @@ class GradeMatrixItemResponse(BaseModel):
     tem_inconsistencia: bool = False
     tipo_inconsistencia: Optional[str] = None
     tem_justificativa: bool = False
+    dias_preenchidos_count: Optional[int] = 0
+    total_dias_mes: Optional[int] = 30
+    dias_sem_lancamento_count: Optional[int] = 0
+    escala_incompleta_dias: bool = False
+    detalhamento_carga_horaria: Optional[str] = None
+    alertas_inconsistencias: List[AlertaInconsistenciaMatrixItemResponse] = []
     has_multiple_lotacoes: bool = False
     total_lotacoes: int = 1
     lotacoes_info: List[LotacaoItemInfo] = []

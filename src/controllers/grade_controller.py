@@ -1660,6 +1660,48 @@ class GradeController:
         dias = data.pop("dias", None)
         posto_efetivo = data.get("posto_id") if ("posto_id" in data and data.get("posto_id") is not None) else grade.posto_id
 
+        # IMPORTANTE: Se o usuário selecionou um Posto de Serviço diferente do posto gravado nesta grade
+        # (e a grade atual já pertencia a outro posto válido), cria ou atualiza a grade daquele novo Posto de Serviço
+        # sem apagar ou sobrescrever a grade do posto anterior!
+        if (
+            posto_efetivo is not None
+            and grade.posto_id is not None
+            and int(posto_efetivo) != int(grade.posto_id)
+        ):
+            target_grade_posto = await GradeProvider.get_by_funcionario_unidade_mes_ano(
+                session,
+                grade.funcionario_id,
+                grade.uorg_id,
+                grade.mes,
+                grade.ano,
+                posto_id=int(posto_efetivo)
+            )
+            if target_grade_posto and target_grade_posto.id != grade.id:
+                return await GradeController.update(
+                    session=session,
+                    id=target_grade_posto.id,
+                    data={**data, "dias": dias, "permitir_excedente": permitir_excedente},
+                    username=username,
+                    is_admin=is_admin
+                )
+            else:
+                return await GradeController.create(
+                    session=session,
+                    data={
+                        "funcionario_id": grade.funcionario_id,
+                        "unidade_id": grade.uorg_id,
+                        "posto_id": int(posto_efetivo),
+                        "mes": grade.mes,
+                        "ano": grade.ano,
+                        "status": data.get("status") or "Rascunho",
+                        "observacao": data.get("observacao") if ("observacao" in data) else grade.observacao,
+                        "permitir_excedente": permitir_excedente,
+                        "dias": dias or []
+                    },
+                    username=username,
+                    is_admin=is_admin
+                )
+
         if dias is not None:
             # Validação de bloqueio de inclusão de escala em período de férias vigente
             dias = await GradeController._validar_bloqueio_ferias(

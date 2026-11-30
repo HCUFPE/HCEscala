@@ -118,8 +118,10 @@ class GradeProvider:
             elif s_up in ("FR", "FD", "FD0", "FD6", "FD8", "FER", "FERIADO", "FE", "FERIAS", "FÉRIAS") or s_up in codigos_auxiliares_diarista:
                 tem_feriado_ou_ferias = True
 
-        # Se o colaborador possui turnos de plantonista (ex: D6, N8) em maior ou igual quantidade que diarista, é plantonista
-        if qtd_plantonista > 0 and qtd_plantonista >= qtd_diarista:
+        # Se o colaborador possui turnos de plantonista (ex: D6, N8) em maior ou igual quantidade que diarista,
+        # OU possui jornada mista (ex: médico 24h com plantão 12h D6 em um dia e ambulatório/enfermaria 6h em outro dia),
+        # o cálculo mensal usa a regra proporcional de semanas (CH semanal * dias / 7) sem cobrar feriados não trabalhados.
+        if qtd_plantonista > 0 and (qtd_plantonista >= qtd_diarista or carga_horaria_semanal == 24):
             return 0.0
 
         # Se possui turnos efetivos de diarista na grade, usa a duração predominante

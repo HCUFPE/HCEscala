@@ -1374,8 +1374,19 @@
               </div>
 
               <div>
-                <span class="text-gray-400 block uppercase tracking-wider text-[10px] font-bold">Posto de Serviço</span>
-                <span class="font-bold text-gray-800 mt-0.5 block truncate">
+                <span class="text-gray-400 block uppercase tracking-wider text-[10px] font-bold">Posto de Serviço (Escala por Posto)</span>
+                <select
+                  v-if="postosVinculadosAoColaboradorModal.length > 1"
+                  v-model="criarForm.posto_id"
+                  @change="onModalPostoEditChange"
+                  class="mt-0.5 w-full text-xs font-bold text-paper-sidebar bg-amber-50/80 border border-amber-300 rounded-md px-2 py-1 focus:ring-1 focus:ring-paper-primary cursor-pointer"
+                  title="Alterne o Posto de Serviço para editar ou incluir a escala deste colaborador em cada posto separadamente"
+                >
+                  <option v-for="p in postosVinculadosAoColaboradorModal" :key="p.id" :value="p.id">
+                    📍 {{ p.nome }} {{ p.unidade_nome ? `(${p.unidade_nome})` : '' }}
+                  </option>
+                </select>
+                <span v-else class="font-bold text-gray-800 mt-0.5 block truncate">
                   📍 {{ todosPostos.find(p => p.id === criarForm.posto_id)?.nome || 'Geral (Todos)' }}
                 </span>
               </div>
@@ -1622,6 +1633,9 @@
               </div>
 
               <div class="text-right">
+                <div v-if="computedHorasCriarModal.horasOutrosPostos > 0" class="text-[11px] font-semibold text-teal-800 mb-1">
+                  Neste posto: <b>{{ computedHorasCriarModal.horasPostoAtual }}h</b> · Outros postos: <b>+{{ computedHorasCriarModal.horasOutrosPostos }}h</b>
+                </div>
                 <span 
                   v-if="computedHorasCriarModal.ultrapassou" 
                   class="px-3 py-1 rounded-lg text-xs font-bold bg-rose-600 text-white shadow-xs inline-block animate-pulse"
@@ -5207,6 +5221,96 @@ const getOutrasAlocacoesDiaModal = (diaNum: number): Array<any> => {
   return diaItem.outras_alocacoes;
 };
 
+const postosVinculadosAoColaboradorModal = computed(() => {
+  const f = selectedFuncionarioObj.value;
+  if (!f || !Array.isArray(f.lotacoes)) return [];
+  const abertas = f.lotacoes.filter((l: any) => !l.data_fim || String(l.data_fim).trim() === '');
+  const base = abertas.length > 0 ? abertas : f.lotacoes;
+  const seen = new Set<number>();
+  const lista: Array<{ id: number; nome: string; uorg_id: number; unidade_nome: string }> = [];
+  for (const l of base) {
+    const pid = Number(l.posto_id || l.posto?.id || 0);
+    if (!pid || seen.has(pid)) continue;
+    seen.add(pid);
+    const uid = Number(l.uorg_id || l.unidade_id || criarForm.unidade_id || 0);
+    const pNome =
+      l.posto?.nome ||
+      l.posto_nome ||
+      todosPostos.value.find(p => Number(p.id) === pid)?.nome ||
+      `Posto #${pid}`;
+    const uNome =
+      l.uorg?.nome ||
+      l.unidade?.nome ||
+      l.unidade_nome ||
+      unidades.value.find(u => Number(u.id) === uid)?.nome ||
+      '';
+    lista.push({ id: pid, nome: pNome, uorg_id: uid, unidade_nome: uNome });
+  }
+  return lista;
+});
+
+const carregarGradeDoPostoNoModal = async (funcionarioId: number, unidadeId: number, postoId: number | null) => {
+  try {
+    const resMatrix = await gradeService.getMatrix({
+      mes: Number(criarForm.mes),
+      ano: Number(criarForm.ano),
+      unidade_id: unidadeId,
+      posto_id: postoId || undefined,
+      incluir_subordinadas: false
+    });
+    const rowPosto = resMatrix.find(r => Number(r.funcionario_id) === Number(funcionarioId));
+    if (rowPosto) {
+      editingRowFallback.value = rowPosto;
+      const gradePertenceAoPosto =
+        rowPosto.grade_id &&
+        (!postoId || !rowPosto.posto_id || Number(rowPosto.posto_id) === Number(postoId));
+      editingGradeId.value = gradePertenceAoPosto ? rowPosto.grade_id : null;
+      criarForm.status = gradePertenceAoPosto ? (rowPosto.grade_status || 'Rascunho') : 'Rascunho';
+      criarForm.observacao = gradePertenceAoPosto ? (rowPosto.observacao || '') : '';
+
+      const numDias = totalDiasMesCriar.value;
+      const diasList: CriarDiaItem[] = [];
+      for (let d = 1; d <= numDias; d++) {
+        const existingDia = rowPosto.dias.find(item => item.dia === d);
+        const emFerias = Boolean(isDiaFeriasColaborador(d));
+        const sigExist = gradePertenceAoPosto ? (existingDia?.sigla || '').trim().toUpperCase() : '';
+        const isSigFeriasOrf = !emFerias && (sigExist === 'FE' || sigExist === 'FERIAS' || sigExist === 'FÉRIAS');
+        const isAbonoSig = sigExist === 'AB' || sigExist.startsWith('AB');
+        const siglaResolved = emFerias
+          ? 'FE'
+          : (isSigFeriasOrf ? '' : (isAbonoSig ? 'ABONO' : (gradePertenceAoPosto ? (existingDia?.sigla || '') : '')));
+        diasList.push({
+          dia: d,
+          legenda_sigla: siglaResolved,
+          descricao: emFerias ? 'Férias' : (isSigFeriasOrf ? undefined : (isAbonoSig ? 'Abono' : (gradePertenceAoPosto ? (existingDia?.descricao || undefined) : undefined))),
+          is_ferias: emFerias
+        });
+      }
+      criarDias.value = diasList;
+    } else {
+      editingGradeId.value = null;
+      criarForm.status = 'Rascunho';
+      criarForm.observacao = '';
+      setupCriarDias();
+    }
+  } catch (err) {
+    console.warn('Erro ao carregar grade específica do posto:', err);
+  }
+};
+
+const onModalPostoEditChange = async () => {
+  if (!criarForm.funcionario_id) return;
+  const targetPosto = postosVinculadosAoColaboradorModal.value.find(p => Number(p.id) === Number(criarForm.posto_id));
+  if (targetPosto && targetPosto.uorg_id) {
+    criarForm.unidade_id = targetPosto.uorg_id;
+  }
+  await carregarGradeDoPostoNoModal(
+    Number(criarForm.funcionario_id),
+    Number(criarForm.unidade_id),
+    criarForm.posto_id ? Number(criarForm.posto_id) : null
+  );
+};
+
 const TURNOS_DIARISTA_MAP: Record<string, number> = {
   M8: 4, M10: 4, M26: 4, T10: 4, T11: 4, T25: 4, T26: 4, T27: 4, N11: 4,
   M1: 4, M2: 4, M3: 4, M4: 4, M5: 4, M19: 4,
@@ -5257,7 +5361,7 @@ const obterHorasDiaristaModal = (siglas: Array<string | null | undefined>, chSem
     }
   }
 
-  if (qtdPlantonista > 0 && qtdPlantonista >= turnosDiaristas.length) {
+  if (qtdPlantonista > 0 && (qtdPlantonista >= turnosDiaristas.length || chSemanal === 24)) {
     return 0;
   }
 
@@ -5399,7 +5503,13 @@ const computedHorasCriarModal = computed(() => {
   const ano = Number(criarForm.ano);
   const totalDias = new Date(ano, mes, 0).getDate();
 
-  const siglasModal = criarDias.value.map(d => d.legenda_sigla);
+  const siglasOutrosPostos: string[] = [];
+  for (let dNum = 1; dNum <= totalDias; dNum++) {
+    for (const oa of getOutrasAlocacoesDiaModal(dNum)) {
+      if (oa?.sigla) siglasOutrosPostos.push(oa.sigla);
+    }
+  }
+  const siglasModal = [...criarDias.value.map(d => d.legenda_sigla), ...siglasOutrosPostos];
   let horasDiarista = obterHorasDiaristaModal(siglasModal, chSemanal, f?.escala);
 
   const escalaSigla = f?.escala?.sigla?.toUpperCase() || '';
@@ -5428,23 +5538,37 @@ const computedHorasCriarModal = computed(() => {
     : (horasDiarista > 0 ? horasDiarista : Math.round((chSemanal / 5) * 10) / 10);
   const horasAbonoPadrao = obterHorasAbonoModal(siglasModal, chSemanal, horasDiarista, f?.escala);
 
+  let horasPostoAtual = 0;
+  let horasOutrosPostos = 0;
   criarDias.value.forEach(d => {
     const diaNum = Number(d.dia);
     const isWk = isWeekendInMes(diaNum, mes, ano);
     const isFer = !!feriados[diaNum];
     const isDiaUtilSemana = !isWk;
     const horasFeriasDia = isDiaUtilSemana ? horasFeriasPadrao : 0;
+    const outrasNoDia = getOutrasAlocacoesDiaModal(diaNum);
+    let hOutrasDia = 0;
+    for (const oa of outrasNoDia) {
+      if (oa?.sigla) {
+        hOutrasDia += calcularHorasSigla(oa.sigla, horasDiarista, horasFeriasDia, isDiaUtilSemana, horasAbonoPadrao);
+      }
+    }
+    horasOutrosPostos += hOutrasDia;
+
     const siglaEfetiva = (d.legenda_sigla && d.legenda_sigla.trim() !== '')
       ? d.legenda_sigla
-      : (isDiarista && isFer && isDiaUtilSemana && temAlgumDiaPreenchido ? 'FR' : '');
+      : (hOutrasDia === 0 && isDiarista && isFer && isDiaUtilSemana && temAlgumDiaPreenchido ? 'FR' : '');
     const sUpper = siglaEfetiva.trim().toUpperCase();
     const horasDiaristaDia = (['FR', 'FD', 'FD0', 'FER', 'FERIADO'].includes(sUpper) && chSemanal === 24 && temFeriasModal)
       ? horasFeriasPadrao
       : horasDiarista;
     const h = calcularHorasSigla(siglaEfetiva, horasDiaristaDia, horasFeriasDia, isDiaUtilSemana, horasAbonoPadrao);
-    horasEscaladas += h;
-    horasPorDia[diaNum] = h;
+    horasPostoAtual += h;
+    horasEscaladas += (h + hOutrasDia);
+    horasPorDia[diaNum] = h + hOutrasDia;
   });
+  horasPostoAtual = Math.round(horasPostoAtual * 10) / 10;
+  horasOutrosPostos = Math.round(horasOutrosPostos * 10) / 10;
   horasEscaladas = Math.round(horasEscaladas * 10) / 10;
 
   let diasUteis = 0;
@@ -5473,6 +5597,8 @@ const computedHorasCriarModal = computed(() => {
     chSemanal,
     tetoMensal,
     horasEscaladas,
+    horasPostoAtual,
+    horasOutrosPostos,
     ultrapassou,
     horasExcedentes,
     saldoRestante,
@@ -5559,7 +5685,7 @@ const onCriarUnidadeChange = () => {
   setupCriarDias();
 };
 
-const onCriarPostoChange = () => {
+const onCriarPostoChange = async () => {
   // Ao selecionar um posto, preencher a unidade automaticamente
   if (criarForm.posto_id) {
     const posto = todosPostos.value.find(p => p.id === Number(criarForm.posto_id));
@@ -5567,14 +5693,25 @@ const onCriarPostoChange = () => {
       criarForm.unidade_id = posto.uorg_id;
     }
   }
-  // Reseta o colaborador selecionado (o filtro vai atualizar)
+  // Se já houver um colaborador selecionado e ele pertencer a este posto, carrega a grade deste posto sem limpar o colaborador
+  if (criarForm.funcionario_id) {
+    const pertence = funcionariosDisponiveis.value.some(f => Number(f.id) === Number(criarForm.funcionario_id));
+    if (pertence) {
+      await carregarGradeDoPostoNoModal(
+        Number(criarForm.funcionario_id),
+        Number(criarForm.unidade_id),
+        criarForm.posto_id ? Number(criarForm.posto_id) : null
+      );
+      return;
+    }
+  }
   criarForm.funcionario_id = 0;
   setupCriarDias();
 };
 
 const onFuncionarioChange = async () => {
   // Ao selecionar um colaborador no modo criação, preenche automaticamente os dias de férias com 'FE' e os bloqueia,
-  // e se o posto de serviço ainda não estiver preenchido, seleciona automaticamente o posto ativo do colaborador na unidade
+  // e carrega a grade do Posto de Serviço selecionado (se já existir) sem sobrescrever outros postos
   setupCriarDias();
   if (criarForm.funcionario_id) {
     try {
@@ -5601,6 +5738,11 @@ const onFuncionarioChange = async () => {
     } catch (e) {
       console.warn('Não foi possível atualizar férias do funcionário:', e);
     }
+    await carregarGradeDoPostoNoModal(
+      Number(criarForm.funcionario_id),
+      Number(criarForm.unidade_id),
+      criarForm.posto_id ? Number(criarForm.posto_id) : null
+    );
     aplicarFeriasNosDiasCriar();
   }
 };
@@ -5633,11 +5775,15 @@ const openEditarGrade = async (row: ColaboradorGradeRow) => {
   const unidId = row.unidade_id ? Number(row.unidade_id) : (selectedUnidadeId.value || (unidades.value[0]?.id || 1));
   criarForm.unidade_id = unidId;
 
-  // Garantir resolução do posto de serviço a partir de lotações ou fallback
+  // Garantir resolução do posto de serviço a partir do filtro de posto ativo na tela, da grade ou da lotação
   const lotacaoAtual = row.lotacoes_info?.find(l => Number(l.unidade_id) === unidId);
   const postoNomeEncontrado = (row as any).posto_nome || lotacaoAtual?.posto_nome;
   const postoObj = postoNomeEncontrado ? todosPostos.value.find(p => p.nome === postoNomeEncontrado) : null;
-  criarForm.posto_id = (row as any).posto_id || (postoObj ? postoObj.id : (lotacaoAtual ? (todosPostos.value.find(p => p.nome === lotacaoAtual.posto_nome)?.id || null) : null));
+  const resolvedPosto =
+    (selectedPostoId.value ? Number(selectedPostoId.value) : null) ||
+    (row as any).posto_id ||
+    (postoObj ? postoObj.id : (lotacaoAtual ? (todosPostos.value.find(p => p.nome === lotacaoAtual.posto_nome)?.id || null) : null));
+  criarForm.posto_id = resolvedPosto;
 
   criarForm.mes = selectedMes.value;
   criarForm.ano = selectedAno.value;
@@ -5659,38 +5805,12 @@ const openEditarGrade = async (row: ColaboradorGradeRow) => {
     console.warn('Não foi possível buscar dados adicionais do funcionário:', e);
   }
 
-  // Buscar detalhes da grade caso exista observação gravada
-  if (row.grade_id) {
-    try {
-      const resGrade = await gradeService.getGradeById(Number(row.grade_id));
-      if (resGrade && resGrade.observacao !== undefined) {
-        criarForm.observacao = resGrade.observacao || '';
-      }
-    } catch (e) {
-      console.warn('Não foi possível buscar detalhes da grade:', e);
-    }
-  }
-
-  const numDias = totalDiasMesCriar.value;
-  const diasList: CriarDiaItem[] = [];
-
-  for (let d = 1; d <= numDias; d++) {
-    const existingDia = row.dias.find(item => item.dia === d);
-    const emFerias = Boolean(isDiaFeriasColaborador(d));
-    const sigExist = (existingDia?.sigla || '').trim().toUpperCase();
-    const isSigFeriasOrf = !emFerias && (sigExist === 'FE' || sigExist === 'FERIAS' || sigExist === 'FÉRIAS');
-    const isAbonoSig = sigExist === 'AB' || sigExist.startsWith('AB');
-    const siglaResolved = emFerias
-      ? 'FE'
-      : (isSigFeriasOrf ? '' : (isAbonoSig ? 'ABONO' : (existingDia?.sigla || '')));
-    diasList.push({
-      dia: d,
-      legenda_sigla: siglaResolved,
-      descricao: emFerias ? 'Férias' : (isSigFeriasOrf ? undefined : (isAbonoSig ? 'Abono' : (existingDia?.descricao || undefined))),
-      is_ferias: emFerias
-    });
-  }
-  criarDias.value = diasList;
+  // Carrega especificamente a grade do posto selecionado (ou deixa em branco para inclusão naquele posto caso ainda não tenha grade nele, sem misturar nem apagar outros postos)
+  await carregarGradeDoPostoNoModal(
+    Number(row.funcionario_id),
+    Number(unidId),
+    criarForm.posto_id ? Number(criarForm.posto_id) : null
+  );
   showCriarModal.value = true;
 };
 
