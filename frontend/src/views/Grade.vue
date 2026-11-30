@@ -1485,8 +1485,11 @@
                 Colaborador com Múltiplas Lotações / Carga Horária Dividida:
               </p>
               <p class="mt-0.5 text-amber-800">
-                Atua em: <span class="font-semibold">{{ selectedFuncionarioObj.lotacoes.map((l: any) => l.unidade?.nome || 'Unidade').join(' e ') }}</span>.
-                Você está configurando a escala para a unidade <span class="font-semibold text-amber-950 underline">{{ unidades.find(u => u.id === Number(criarForm.unidade_id))?.nome || 'selecionada' }}</span>.
+                Atua em: <span class="font-semibold">{{ formatLotacoesComPostoModal(selectedFuncionarioObj.lotacoes) }}</span>.
+                Você está configurando a escala para a unidade <span class="font-semibold text-amber-950 underline">{{ unidades.find(u => u.id === Number(criarForm.unidade_id))?.nome || 'selecionada' }}</span>
+                <template v-if="getPostoNomeModalAtual()">
+                  · Posto de Serviço: <span class="font-semibold text-amber-950 underline">{{ getPostoNomeModalAtual() }}</span>
+                </template>.
               </p>
             </div>
           </div>
@@ -5075,6 +5078,53 @@ const selectedFuncionarioObj = computed(() => {
   }
   return null;
 });
+
+const formatLotacoesComPostoModal = (lotacoesList: any[]): string => {
+  if (!Array.isArray(lotacoesList) || lotacoesList.length === 0) return '';
+  const abertas = lotacoesList.filter((l: any) => !l.data_fim || String(l.data_fim).trim() === '');
+  const baseList = abertas.length > 0 ? abertas : lotacoesList;
+  return baseList
+    .map((l: any) => {
+      const uorgId = l.uorg_id || l.unidade_id;
+      const uorgNome =
+        l.uorg?.nome ||
+        l.unidade?.nome ||
+        l.unidade_nome ||
+        unidades.value.find(u => u.id === Number(uorgId))?.nome ||
+        'Unidade';
+      const postoId = l.posto_id || l.posto?.id;
+      const postoNome =
+        l.posto?.nome ||
+        l.posto_nome ||
+        (postoId ? todosPostos.value.find(p => p.id === Number(postoId))?.nome : null);
+      if (postoNome) {
+        return `${uorgNome} (Posto: ${postoNome})`;
+      }
+      return uorgNome;
+    })
+    .join(' e ');
+};
+
+const getPostoNomeModalAtual = (): string => {
+  if (criarForm.posto_id) {
+    const found = todosPostos.value.find(p => p.id === Number(criarForm.posto_id));
+    if (found?.nome) return found.nome;
+  }
+  if (editingRowFallback.value?.posto_nome && editingRowFallback.value.posto_nome !== 'Geral') {
+    return editingRowFallback.value.posto_nome;
+  }
+  if (selectedFuncionarioObj.value?.lotacoes) {
+    const lotDaUnidade = selectedFuncionarioObj.value.lotacoes.find(
+      (l: any) => (l.uorg_id || l.unidade_id) === Number(criarForm.unidade_id) && (!l.data_fim || String(l.data_fim).trim() === '')
+    );
+    const pNome =
+      lotDaUnidade?.posto?.nome ||
+      lotDaUnidade?.posto_nome ||
+      (lotDaUnidade?.posto_id ? todosPostos.value.find(p => p.id === Number(lotDaUnidade.posto_id))?.nome : null);
+    if (pNome) return pNome;
+  }
+  return 'Geral (Todos)';
+};
 
 const TURNOS_DIARISTA_MAP: Record<string, number> = {
   M8: 4, M10: 4, M26: 4, T10: 4, T11: 4, T25: 4, T26: 4, T27: 4, N11: 4,
