@@ -441,7 +441,7 @@ app.mount("/assets", StaticFiles(directory="src/static/dist/assets"), name="asse
 app.mount("/static", StaticFiles(directory="src/static/dist"), name="static")
 
 # Placeholder para incluir os roteadores da API
-from .routers import paciente, auth, admin, aih, bpa, material, legenda, escala, cargo, vinculo, uorg, setor, unidade, posto, funcionario, feriado, grade, gerencia, divgp, digp, audit
+from .routers import paciente, auth, admin, aih, bpa, material, legenda, escala, cargo, vinculo, uorg, setor, unidade, posto, funcionario, feriado, grade, gerencia, divgp, digp, audit, health
 app.include_router(paciente.router)
 app.include_router(auth.router)
 app.include_router(admin.router)
@@ -464,21 +464,7 @@ app.include_router(grade.public_router)
 app.include_router(gerencia.router)
 app.include_router(divgp.router)
 app.include_router(digp.router)
-
-from fastapi import APIRouter, Request, status
-from fastapi.responses import JSONResponse
-
-health_router = APIRouter(prefix="/api", tags=["Health Check"])
-
-@health_router.get("/health")
-async def health_check(request: Request):
-    # Teste simples de liveness / readiness
-    return JSONResponse(
-        status_code=status.HTTP_200_OK,
-        content={"status": "healthy", "service": "HC-UTI Manager"}
-    )
-
-app.include_router(health_router)
+app.include_router(health.router)
 
 @app.get("/{full_path:path}")
 async def serve_frontend(full_path: str):
