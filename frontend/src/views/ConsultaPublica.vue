@@ -296,17 +296,32 @@
                 class="px-0.5 py-1.5 text-center border-r border-gray-100"
                 :class="isWeekend(diaItem.dia) ? 'bg-gray-50/80' : ''"
               >
-                <span
-                  v-if="diaItem.sigla"
-                  class="inline-block py-0.5 rounded font-bold shadow-2xs"
-                  :class="[
-                    getSiglaBadgeClass(diaItem.sigla),
-                    diaItem.sigla.length > 3 ? 'px-1 text-[8.5px]' : 'w-6 text-[10px]'
-                  ]"
-                  :title="getDiaTooltip(diaItem)"
+                <div
+                  v-if="diaItem.sigla || (diaItem.outras_alocacoes && diaItem.outras_alocacoes.length > 0)"
+                  class="flex flex-col items-center justify-center gap-0.5"
                 >
-                  {{ diaItem.sigla }}
-                </span>
+                  <span
+                    v-if="diaItem.sigla"
+                    class="inline-block py-0.5 rounded font-bold shadow-2xs"
+                    :class="[
+                      getSiglaBadgeClass(diaItem.sigla),
+                      diaItem.sigla.length > 3 ? 'px-1 text-[8.5px]' : 'w-6 text-[10px]'
+                    ]"
+                    :title="getDiaTooltip(diaItem)"
+                  >
+                    {{ diaItem.sigla }}
+                  </span>
+                  <template v-if="diaItem.outras_alocacoes && diaItem.outras_alocacoes.length > 0">
+                    <span
+                      v-for="(outraAloc, oIdx) in diaItem.outras_alocacoes"
+                      :key="oIdx"
+                      class="inline-flex items-center justify-center min-w-[24px] px-0.5 py-0.2 rounded text-[8.5px] font-bold bg-teal-50 text-teal-800 border border-dashed border-teal-400 cursor-help leading-tight"
+                      :title="`Alocado em ${outraAloc.unidade_nome}: ${outraAloc.sigla}`"
+                    >
+                      {{ outraAloc.sigla }}
+                    </span>
+                  </template>
+                </div>
                 <span
                   v-else-if="diaItem.is_ferias"
                   class="inline-block w-6 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700"

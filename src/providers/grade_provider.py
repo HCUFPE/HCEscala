@@ -793,31 +793,50 @@ class GradeProvider:
                 horas_diarista=horas_diarista
             )
 
-            # Dias das outras unidades/postos (para divisão de carga horária e visualização de alocações externas)
-            dias_map_outras = {}
+            # Dias das outras unidades/postos (suporta 2 ou mais locais no mesmo dia para médicos/colaboradores com múltiplas lotações)
+            dias_map_outras_list: Dict[int, List[Dict[str, Any]]] = {}
             for og in outras_grades:
-                if og.posto and og.posto.nome:
-                    unid_nome = f"{og.posto.nome}"
-                elif og.uorg and og.uorg.nome:
-                    unid_nome = f"{og.uorg.nome}"
+                u_nome_og = og.uorg.nome if (og.uorg and og.uorg.nome) else f"Unidade #{og.uorg_id}"
+                p_nome_og = og.posto.nome if (og.posto and og.posto.nome) else None
+                if p_nome_og and p_nome_og.strip().lower() != u_nome_og.strip().lower():
+                    local_label = f"{u_nome_og} (Posto: {p_nome_og})"
+                    short_local = p_nome_og
                 else:
-                    unid_nome = "Outro Posto/Unidade"
+                    local_label = p_nome_og or u_nome_og or "Outro Posto/Unidade"
+                    short_local = local_label
 
                 for od in og.dias:
                     if od.legenda_sigla:
-                        existing_other = dias_map_outras.get(od.dia)
-                        # Prioriza turnos efetivos de trabalho sobre marcações de feriado/folga em outros postos
-                        if existing_other:
-                            old_s = (existing_other["sigla"] or "").strip().upper()
-                            new_s = od.legenda_sigla.strip().upper()
-                            if old_s not in ("FR", "FD", "FD0", "FER", "FERIADO", "F", "FE") and new_s in ("FR", "FD", "FD0", "FER", "FERIADO", "F", "FE"):
-                                continue
-                        dias_map_outras[od.dia] = {
+                        dias_map_outras_list.setdefault(od.dia, []).append({
                             "sigla": od.legenda_sigla,
                             "escala": od.escala,
-                            "unidade_nome": unid_nome,
+                            "uorg_id": og.uorg_id,
+                            "posto_id": og.posto_id,
+                            "unidade_nome": local_label,
+                            "posto_nome": short_local,
                             "descricao": od.descricao
-                        }
+                        })
+
+            # Ordenar as alocações de cada dia em outras unidades priorizando turnos efetivos de trabalho sobre marcações de folga/feriado
+            dias_map_outras: Dict[int, Dict[str, Any]] = {}
+            for d_key, lista_og in dias_map_outras_list.items():
+                efetivos = [
+                    x for x in lista_og
+                    if (x["sigla"] or "").strip().upper() not in ("FR", "FD", "FD0", "FER", "FERIADO", "F", "FOLGA", "FE", "FERIAS", "FÉRIAS")
+                ]
+                lista_filtrada = efetivos if efetivos else lista_og
+                dias_map_outras_list[d_key] = lista_filtrada
+                dias_map_outras[d_key] = lista_filtrada[0]
+
+            unidade_atual_nome = (
+                grade_atual.uorg.nome if (grade_atual and grade_atual.uorg and grade_atual.uorg.nome)
+                else (lotacao_atual.uorg.nome if (lotacao_atual and lotacao_atual.uorg and lotacao_atual.uorg.nome) else "Unidade Atual")
+            )
+            local_atual_label = (
+                f"{unidade_atual_nome} (Posto: {posto_nome})"
+                if (posto_nome and posto_nome != "Geral" and posto_nome.strip().lower() != unidade_atual_nome.strip().lower())
+                else unidade_atual_nome
+            )
 
             dias_list = []
             for dia_num in range(1, last_day + 1):
@@ -825,10 +844,12 @@ class GradeProvider:
                 is_ferias = any(f.data_inicio <= dia_date <= f.data_fim for f in ferias_no_mes)
                 feriado_nome = feriados_map.get(dia_num)
                 is_feriado = (feriado_nome is not None)
+                is_dia_util_semana = (dia_date.weekday() < 5)
+                horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
 
+                outras_lista_dia = dias_map_outras_list.get(dia_num, [])
                 outra_info = dias_map_outras.get(dia_num)
                 outra_unidade_sigla = outra_info["sigla"] if outra_info else None
-                outra_unidade_escala = outra_info.get("escala") if outra_info else None
                 outra_unidade_nome = outra_info["unidade_nome"] if outra_info else None
 
                 dia_item = dias_map_atual.get(dia_num)
@@ -867,13 +888,8 @@ class GradeProvider:
                     sigla = None
                     escala_id = None
 
-                is_outra_unidade = (sigla is None and outra_unidade_sigla is not None)
+                is_outra_unidade = (sigla is None and len(outras_lista_dia) > 0)
 
-                if is_outra_unidade:
-                    descricao = f"Alocado em {outra_unidade_nome} ({outra_unidade_sigla})"
-
-                is_dia_util_semana = (dia_date.weekday() < 5)
-                horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
                 horas_diarista_dia = (
                     horas_ferias_padrao
                     if (sigla and sigla.strip().upper() in ("FR", "FD", "FD0", "FER", "FERIADO") and carga_horaria_semanal == 24 and len(ferias_no_mes) > 0)
@@ -889,18 +905,73 @@ class GradeProvider:
                     horas_abono_dia=horas_abono_padrao
                 )
 
+                outras_alocacoes_payload: List[Dict[str, Any]] = []
+                todas_alocacoes_dia: List[Dict[str, Any]] = []
+                if sigla and sigla.strip().upper() not in ("FR", "FD", "FD0", "FER", "FERIADO"):
+                    todas_alocacoes_dia.append({
+                        "sigla": sigla,
+                        "uorg_id": grade_atual.uorg_id if grade_atual else (lotacao_atual.uorg_id if lotacao_atual else unidade_id),
+                        "posto_id": resolved_posto_id,
+                        "local_nome": local_atual_label,
+                        "posto_nome": posto_nome,
+                        "horas": horas,
+                        "is_atual": True
+                    })
+
+                horas_outras_dia = 0.0
+                for o_entry in outras_lista_dia:
+                    o_sig = o_entry["sigla"]
+                    h_o = GradeProvider.calcular_horas_turno(
+                        o_sig,
+                        o_entry.get("escala"),
+                        horas_diarista=horas_diarista,
+                        horas_ferias_dia=horas_ferias_dia,
+                        is_dia_util_semana=is_dia_util_semana,
+                        horas_abono_dia=horas_abono_padrao
+                    )
+                    horas_outras_dia += h_o
+                    item_outra = {
+                        "sigla": o_sig,
+                        "uorg_id": o_entry["uorg_id"],
+                        "posto_id": o_entry["posto_id"],
+                        "unidade_nome": o_entry["unidade_nome"],
+                        "posto_nome": o_entry["posto_nome"],
+                        "horas": h_o,
+                        "descricao": o_entry.get("descricao"),
+                        "is_atual": False
+                    }
+                    outras_alocacoes_payload.append(item_outra)
+                    todas_alocacoes_dia.append({
+                        "sigla": o_sig,
+                        "uorg_id": o_entry["uorg_id"],
+                        "posto_id": o_entry["posto_id"],
+                        "local_nome": o_entry["unidade_nome"],
+                        "posto_nome": o_entry["posto_nome"],
+                        "horas": h_o,
+                        "is_atual": False
+                    })
+
+                if len(todas_alocacoes_dia) > 1:
+                    resumo_locais = " + ".join(f"{al['sigla']} em {al['local_nome']}" for al in todas_alocacoes_dia)
+                    descricao = f"Múltiplas alocações no dia ({len(todas_alocacoes_dia)} locais): {resumo_locais}"
+                elif is_outra_unidade and len(outras_alocacoes_payload) == 1:
+                    descricao = f"Alocado em {outra_unidade_nome} ({outra_unidade_sigla})"
+
                 dias_list.append({
                     "dia": dia_num,
                     "sigla": sigla,
                     "escala_id": escala_id,
                     "descricao": descricao,
                     "horas": horas,
+                    "horas_outras": round(horas_outras_dia, 1),
                     "is_ferias": is_ferias,
                     "is_feriado": is_feriado,
                     "feriado_nome": feriado_nome,
                     "outra_unidade_sigla": outra_unidade_sigla,
                     "outra_unidade_nome": outra_unidade_nome,
-                    "is_outra_unidade": is_outra_unidade
+                    "is_outra_unidade": is_outra_unidade,
+                    "outras_alocacoes": outras_alocacoes_payload,
+                    "todas_alocacoes_dia": todas_alocacoes_dia
                 })
 
             # Cálculo de Carga Horária Mensal:
@@ -913,14 +984,7 @@ class GradeProvider:
                     is_diarista
                     or d_item["dia"] not in feriados_map
                     or d_item["horas"] > 0
-                    or (
-                        d_item["is_outra_unidade"]
-                        and GradeProvider.calcular_horas_turno(
-                            d_item["outra_unidade_sigla"],
-                            horas_diarista=horas_diarista,
-                            is_dia_util_semana=True
-                        ) > 0
-                    )
+                    or d_item.get("horas_outras", 0) > 0
                 )
             )
             carga_horaria_mensal_teto = GradeProvider.calcular_teto_mensal(
@@ -930,22 +994,8 @@ class GradeProvider:
                 is_diarista=is_diarista
             )
 
-            total_horas_unidade = sum(d["horas"] for d in dias_list if not d["is_outra_unidade"])
-            total_horas_outras = sum(
-                GradeProvider.calcular_horas_turno(
-                    d["outra_unidade_sigla"],
-                    dias_map_outras[d["dia"]].get("escala") if d["dia"] in dias_map_outras else None,
-                    horas_diarista=horas_diarista,
-                    horas_ferias_dia=(
-                        horas_ferias_padrao
-                        if (date(ano, mes, d["dia"]).weekday() < 5)
-                        else 0.0
-                    ),
-                    is_dia_util_semana=(date(ano, mes, d["dia"]).weekday() < 5),
-                    horas_abono_dia=horas_abono_padrao
-                )
-                for d in dias_list if d["is_outra_unidade"]
-            )
+            total_horas_unidade = sum(d["horas"] for d in dias_list)
+            total_horas_outras = sum(d.get("horas_outras", 0.0) for d in dias_list)
             total_horas_escaladas = round(total_horas_unidade + total_horas_outras, 1)
             ultrapassou_ch = (total_horas_escaladas > carga_horaria_mensal_teto)
             horas_excedentes = max(0.0, round(total_horas_escaladas - carga_horaria_mensal_teto, 1))

@@ -635,26 +635,44 @@
                            (isWeekend(diaItem.dia) ? 'bg-gray-50/70 group-hover:bg-blue-50/30' : '')))
                 ]"
               >
-                <!-- Badge of shift / legend in current unit -->
-                <span 
-                  v-if="diaItem.sigla" 
-                  :class="[
-                    getSiglaBadgeClass(diaItem.sigla),
-                    diaItem.sigla.length > 3 ? 'px-1 min-w-[24px] text-[8.5px]' : 'w-6 text-[10px]'
-                  ]"
-                  class="inline-block py-0.5 rounded font-bold shadow-xs cursor-default"
-                  :title="getDiaTooltip(diaItem)"
+                <!-- Quando há turno na unidade/posto atual E/OU 1 ou mais alocações em outros locais no mesmo dia -->
+                <div 
+                  v-if="diaItem.sigla || (diaItem.outras_alocacoes && diaItem.outras_alocacoes.length > 0) || diaItem.is_outra_unidade"
+                  class="flex flex-col items-center justify-center gap-0.5"
                 >
-                  {{ diaItem.sigla }}
-                </span>
-                <!-- Badge of shift in OTHER linked unit (Workload division) -->
-                <span 
-                  v-else-if="diaItem.is_outra_unidade" 
-                  class="inline-flex items-center justify-center w-6 py-0.5 rounded text-[9px] font-bold bg-teal-50 text-teal-700 border border-dashed border-teal-400 cursor-help"
-                  :title="diaItem.descricao || ('Escala em outra unidade: ' + diaItem.outra_unidade_nome)"
-                >
-                  {{ diaItem.outra_unidade_sigla }}
-                </span>
+                  <!-- Badge do turno na unidade/posto atual -->
+                  <span 
+                    v-if="diaItem.sigla" 
+                    :class="[
+                      getSiglaBadgeClass(diaItem.sigla),
+                      diaItem.sigla.length > 3 ? 'px-1 min-w-[24px] text-[8.5px]' : 'w-6 text-[10px]'
+                    ]"
+                    class="inline-block py-0.5 rounded font-bold shadow-xs cursor-default"
+                    :title="getDiaTooltip(diaItem)"
+                  >
+                    {{ diaItem.sigla }}
+                  </span>
+
+                  <!-- Badges de TODAS as outras alocações do colaborador neste mesmo dia (múltiplos locais/postos) -->
+                  <template v-if="diaItem.outras_alocacoes && diaItem.outras_alocacoes.length > 0">
+                    <span 
+                      v-for="(outraAloc, oIdx) in diaItem.outras_alocacoes" 
+                      :key="oIdx"
+                      class="inline-flex items-center justify-center min-w-[24px] px-0.5 py-0.2 rounded text-[8.5px] font-bold bg-teal-50 text-teal-800 border border-dashed border-teal-400 cursor-help leading-tight"
+                      :title="`Alocado em ${outraAloc.unidade_nome}: ${outraAloc.sigla}${outraAloc.horas ? ' (' + outraAloc.horas + 'h)' : ''}${diaItem.todas_alocacoes_dia && diaItem.todas_alocacoes_dia.length > 1 ? ' · ' + getDiaTooltip(diaItem) : ''}`"
+                    >
+                      {{ outraAloc.sigla }}
+                    </span>
+                  </template>
+                  <!-- Fallback compatibilidade caso outras_alocacoes não venha preenchido -->
+                  <span 
+                    v-else-if="diaItem.is_outra_unidade && diaItem.outra_unidade_sigla" 
+                    class="inline-flex items-center justify-center w-6 py-0.5 rounded text-[9px] font-bold bg-teal-50 text-teal-700 border border-dashed border-teal-400 cursor-help"
+                    :title="diaItem.descricao || ('Escala em outra unidade: ' + diaItem.outra_unidade_nome)"
+                  >
+                    {{ diaItem.outra_unidade_sigla }}
+                  </span>
+                </div>
                 <span v-else-if="diaItem.is_ferias" class="inline-block w-6 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
                   FE
                 </span>
@@ -1709,6 +1727,17 @@
                     <option value="LP">LP - Licença Prêmio</option>
                   </optgroup>
                 </select>
+                <!-- Exibição de outros locais/postos alocados no mesmo dia -->
+                <div v-if="getOutrasAlocacoesDiaModal(d.dia).length > 0" class="mt-1 space-y-0.5">
+                  <div
+                    v-for="(oa, oaIdx) in getOutrasAlocacoesDiaModal(d.dia)"
+                    :key="oaIdx"
+                    class="px-1 py-0.5 rounded bg-teal-50 border border-dashed border-teal-400 text-teal-900 text-[9px] font-bold truncate"
+                    :title="`Alocado também em: ${oa.unidade_nome} (${oa.sigla})`"
+                  >
+                    ⚡ {{ oa.sigla }} · {{ oa.posto_nome || oa.unidade_nome }}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -3910,11 +3939,30 @@ const getSiglaBadgeClass = (sigla: string) => {
   return 'bg-gray-100 text-gray-800 border border-gray-200';
 };
 
-// Tooltip com a descrição completa da escala e horários de início e fim
+// Tooltip com a descrição completa da escala e horários de início e fim (incluindo todos os locais quando alocado em 2+ locais no mesmo dia)
 const getDiaTooltip = (diaItem: any): string => {
   if (!diaItem) return '';
+
+  const sufixoOutrasAlocacoes = (): string => {
+    if (Array.isArray(diaItem.todas_alocacoes_dia) && diaItem.todas_alocacoes_dia.length > 1) {
+      const lista = diaItem.todas_alocacoes_dia
+        .map((a: any) => `${a.sigla} em ${a.local_nome}${a.horas ? ' (' + a.horas + 'h)' : ''}`)
+        .join(' + ');
+      return ` · Locais no dia (${diaItem.todas_alocacoes_dia.length}): ${lista}`;
+    }
+    if (Array.isArray(diaItem.outras_alocacoes) && diaItem.outras_alocacoes.length > 0 && diaItem.sigla) {
+      const lista = diaItem.outras_alocacoes
+        .map((a: any) => `${a.sigla} em ${a.unidade_nome}${a.horas ? ' (' + a.horas + 'h)' : ''}`)
+        .join(' + ');
+      return ` · Também alocado em: ${lista}`;
+    }
+    return '';
+  };
   
   if (diaItem.is_outra_unidade) {
+    if (Array.isArray(diaItem.outras_alocacoes) && diaItem.outras_alocacoes.length > 1) {
+      return `Múltiplos locais no dia: ${diaItem.outras_alocacoes.map((a: any) => `${a.sigla} em ${a.unidade_nome}`).join(' + ')}`;
+    }
     return diaItem.descricao || `Alocado em outra unidade: ${diaItem.outra_unidade_nome || 'Unidade vinculada'} (${diaItem.outra_unidade_sigla || ''})`;
   }
   
@@ -3936,7 +3984,7 @@ const getDiaTooltip = (diaItem: any): string => {
 
   if (sUpper === 'ABONO' || sUpper.startsWith('AB')) {
     const hInfo = diaItem.horas !== undefined && diaItem.horas > 0 ? ` (${diaItem.horas}h contabilizadas conforme jornada do dia)` : ' (Carga horária conforme jornada do dia do colaborador)';
-    return `ABONO - Abono ACT${hInfo}`;
+    return `ABONO - Abono ACT${hInfo}${sufixoOutrasAlocacoes()}`;
   }
 
   // 1. Procurar nas escalas cadastradas da instituição
@@ -3951,14 +3999,14 @@ const getDiaTooltip = (diaItem: any): string => {
       ? ` (${formatTime(esc.inicio_jornada)} às ${formatTime(esc.fim_jornada)})` 
       : '';
     const feriadoAviso = diaItem.is_feriado ? ` · Feriado: ${diaItem.feriado_nome || 'Oficial'}` : '';
-    return `${esc.sigla}${desc}${horario}${feriadoAviso}`;
+    return `${esc.sigla}${desc}${horario}${feriadoAviso}${sufixoOutrasAlocacoes()}`;
   }
 
   // 2. Procurar nas legendas cadastradas
   const leg = legendas.value.find(l => l.sigla && l.sigla.toUpperCase() === sUpper);
   if (leg) {
     const feriadoAviso = diaItem.is_feriado ? ` · Feriado: ${diaItem.feriado_nome || 'Oficial'}` : '';
-    return `${leg.sigla} - ${leg.descricao}${feriadoAviso}`;
+    return `${leg.sigla} - ${leg.descricao}${feriadoAviso}${sufixoOutrasAlocacoes()}`;
   }
 
   // 3. Padrões conhecidos comuns do hospital
@@ -3989,14 +4037,14 @@ const getDiaTooltip = (diaItem: any): string => {
 
   if (padroesConhecidos[sUpper]) {
     const feriadoAviso = diaItem.is_feriado ? ` · Feriado: ${diaItem.feriado_nome || 'Oficial'}` : '';
-    return `${sUpper} - ${padroesConhecidos[sUpper]}${feriadoAviso}`;
+    return `${sUpper} - ${padroesConhecidos[sUpper]}${feriadoAviso}${sufixoOutrasAlocacoes()}`;
   }
 
   if (diaItem.descricao) {
-    return `${sUpper} - ${diaItem.descricao}`;
+    return `${sUpper} - ${diaItem.descricao}${sufixoOutrasAlocacoes()}`;
   }
 
-  return sUpper;
+  return `${sUpper}${sufixoOutrasAlocacoes()}`;
 };
 
 // ==========================================
@@ -4078,13 +4126,33 @@ const calendarDaysGrid = computed<CalendarDayCell[]>(() => {
       const diaItem = row.dias.find(item => item.dia === d);
       if (!diaItem) continue;
 
-      const hasAlocacao = !!diaItem.sigla || !!diaItem.is_outra_unidade || !!diaItem.is_ferias;
-      if (hasAlocacao) {
+      if (diaItem.sigla || diaItem.is_ferias) {
         alocados.push({
           colaborador: row,
-          sigla: diaItem.sigla || (diaItem.is_ferias ? 'FE' : (diaItem.is_outra_unidade ? 'EXT' : '')),
+          sigla: diaItem.sigla || 'FE',
           is_ferias: !!diaItem.is_ferias || diaItem.sigla === 'FE',
-          is_outra_unidade: !!diaItem.is_outra_unidade,
+          is_outra_unidade: false,
+          descricao: diaItem.descricao,
+          diaItem
+        });
+      }
+      if (Array.isArray(diaItem.outras_alocacoes) && diaItem.outras_alocacoes.length > 0) {
+        for (const oa of diaItem.outras_alocacoes) {
+          alocados.push({
+            colaborador: row,
+            sigla: oa.sigla || 'EXT',
+            is_ferias: false,
+            is_outra_unidade: true,
+            descricao: `Alocado em ${oa.unidade_nome} (${oa.sigla})`,
+            diaItem
+          });
+        }
+      } else if (diaItem.is_outra_unidade && !diaItem.sigla) {
+        alocados.push({
+          colaborador: row,
+          sigla: diaItem.outra_unidade_sigla || 'EXT',
+          is_ferias: false,
+          is_outra_unidade: true,
           descricao: diaItem.descricao,
           diaItem
         });
@@ -5124,6 +5192,19 @@ const getPostoNomeModalAtual = (): string => {
     if (pNome) return pNome;
   }
   return 'Geral (Todos)';
+};
+
+const getOutrasAlocacoesDiaModal = (diaNum: number): Array<any> => {
+  const funcId = Number(criarForm.funcionario_id);
+  if (!funcId) return [];
+  const row =
+    (editingRowFallback.value && Number(editingRowFallback.value.funcionario_id) === funcId)
+      ? editingRowFallback.value
+      : matrixData.value.find(r => Number(r.funcionario_id) === funcId);
+  if (!row || !Array.isArray(row.dias)) return [];
+  const diaItem = row.dias.find(d => Number(d.dia) === Number(diaNum));
+  if (!diaItem || !Array.isArray(diaItem.outras_alocacoes)) return [];
+  return diaItem.outras_alocacoes;
 };
 
 const TURNOS_DIARISTA_MAP: Record<string, number> = {

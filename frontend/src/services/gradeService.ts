@@ -38,18 +38,40 @@ export interface FeriasConsolidadoItem {
   grade_sincronizada: boolean;
 }
 
+export interface OutraAlocacaoDiaItem {
+  sigla: string;
+  uorg_id?: number | null;
+  posto_id?: number | null;
+  unidade_nome: string;
+  posto_nome?: string | null;
+  horas?: number;
+  descricao?: string | null;
+  is_atual?: boolean;
+}
+
 export interface DiaMatrixItem {
   dia: number;
   sigla: string | null;
   escala_id: number | null;
   descricao: string | null;
   horas?: number;
+  horas_outras?: number;
   is_ferias: boolean;
   is_feriado?: boolean;
   feriado_nome?: string | null;
   outra_unidade_sigla?: string | null;
   outra_unidade_nome?: string | null;
   is_outra_unidade?: boolean;
+  outras_alocacoes?: OutraAlocacaoDiaItem[];
+  todas_alocacoes_dia?: Array<{
+    sigla: string;
+    uorg_id?: number | null;
+    posto_id?: number | null;
+    local_nome: string;
+    posto_nome?: string | null;
+    horas?: number;
+    is_atual?: boolean;
+  }>;
 }
 
 export interface AlertaInconsistenciaMatrixItem {
