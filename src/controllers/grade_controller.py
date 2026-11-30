@@ -151,6 +151,7 @@ class GradeController:
         funcionario_id: int,
         dias: Optional[List[dict]],
         unidade_id: Optional[int] = None,
+        posto_id: Optional[int] = None,
         mes: Optional[int] = None,
         ano: Optional[int] = None,
         grade_id_atual: Optional[int] = None
@@ -243,7 +244,7 @@ class GradeController:
             for og in res_outras.scalars().all():
                 if grade_id_atual and og.id == grade_id_atual:
                     continue
-                if not grade_id_atual and unidade_id and og.uorg_id == int(unidade_id):
+                if not grade_id_atual and unidade_id and og.uorg_id == int(unidade_id) and (posto_id is None or og.posto_id == int(posto_id)):
                     continue
                 unid_label = (
                     og.posto.nome if (og.posto and og.posto.nome)
@@ -328,7 +329,9 @@ class GradeController:
         dias: Optional[List[dict]],
         permitir_excedente: bool = False,
         exigir_carga_completa_ou_justificativa: bool = False,
-        observacao: Optional[str] = None
+        observacao: Optional[str] = None,
+        posto_id: Optional[int] = None,
+        grade_id_atual: Optional[int] = None
     ):
         if (dias is None or len(dias) == 0) and not exigir_carga_completa_ou_justificativa:
             return
@@ -358,17 +361,26 @@ class GradeController:
             or ("DIARISTA" in escala_codigo)
         )
 
-        # Calcular horas em outras unidades do colaborador no mesmo mês/ano
+        # Calcular horas em outros postos/unidades do colaborador no mesmo mês/ano
         stmt_outras = select(Grade).options(selectinload(Grade.dias)).where(
             and_(
                 Grade.funcionario_id == funcionario_id,
-                Grade.uorg_id != unidade_id,
                 Grade.mes == mes,
                 Grade.ano == ano
             )
         )
         res_outras = await session.execute(stmt_outras)
-        outras_grades = res_outras.scalars().all()
+        outras_grades = [
+            og for og in res_outras.scalars().all()
+            if (grade_id_atual and og.id != grade_id_atual)
+            or (
+                not grade_id_atual
+                and (
+                    og.uorg_id != unidade_id
+                    or (posto_id is not None and og.posto_id is not None and og.posto_id != int(posto_id))
+                )
+            )
+        ]
 
         todas_siglas = [d.get("legenda_sigla") for d in dias if d.get("legenda_sigla")]
         for og in outras_grades:
@@ -1542,6 +1554,7 @@ class GradeController:
     async def create(session: AsyncSession, data: dict, username: str, is_admin: bool = False):
         funcionario_id = data.get("funcionario_id")
         unidade_id = data.get("unidade_id")
+        posto_id = data.get("posto_id")
         mes = data.get("mes")
         ano = data.get("ano")
         permitir_excedente = data.pop("permitir_excedente", False)
@@ -1552,8 +1565,29 @@ class GradeController:
                 detail="Funcionário, Unidade, Mês e Ano são obrigatórios."
             )
 
+        # Se posto_id não veio no payload, resolver automaticamente pela lotação ativa do colaborador naquela unidade
+        if not posto_id:
+            func_obj = await FuncionarioProvider.get_by_id(session, int(funcionario_id))
+            if func_obj and getattr(func_obj, "lotacoes", None):
+                _, last_d = calendar.monthrange(int(ano), int(mes))
+                m_ini = date(int(ano), int(mes), 1)
+                m_fim = date(int(ano), int(mes), last_d)
+                lot_match = next(
+                    (
+                        l for l in func_obj.lotacoes
+                        if l.uorg_id == int(unidade_id)
+                        and l.posto_id is not None
+                        and l.data_inicio <= m_fim
+                        and (l.data_fim is None or l.data_fim >= m_ini)
+                    ),
+                    None
+                )
+                if lot_match:
+                    posto_id = lot_match.posto_id
+                    data["posto_id"] = posto_id
+
         existente = await GradeProvider.get_by_funcionario_unidade_mes_ano(
-            session, funcionario_id, unidade_id, mes, ano
+            session, funcionario_id, unidade_id, mes, ano, posto_id=posto_id
         )
         if existente and existente.status == "Publicada" and not is_admin:
             raise HTTPException(
@@ -1578,6 +1612,7 @@ class GradeController:
             funcionario_id=funcionario_id,
             dias=dias,
             unidade_id=int(unidade_id),
+            posto_id=int(posto_id) if posto_id else None,
             mes=int(mes),
             ano=int(ano),
             grade_id_atual=existente.id if existente else None
@@ -1599,7 +1634,9 @@ class GradeController:
             dias=dias,
             permitir_excedente=permitir_excedente or is_admin,
             exigir_carga_completa_ou_justificativa=exigir_completa,
-            observacao=data.get("observacao")
+            observacao=data.get("observacao"),
+            posto_id=int(posto_id) if posto_id else None,
+            grade_id_atual=existente.id if existente else None
         )
 
         if existente:
@@ -1621,6 +1658,7 @@ class GradeController:
 
         permitir_excedente = data.pop("permitir_excedente", False)
         dias = data.pop("dias", None)
+        posto_efetivo = data.get("posto_id") if ("posto_id" in data and data.get("posto_id") is not None) else grade.posto_id
 
         if dias is not None:
             # Validação de bloqueio de inclusão de escala em período de férias vigente
@@ -1638,6 +1676,7 @@ class GradeController:
                 funcionario_id=grade.funcionario_id,
                 dias=dias,
                 unidade_id=grade.uorg_id,
+                posto_id=int(posto_efetivo) if posto_efetivo else None,
                 mes=grade.mes,
                 ano=grade.ano,
                 grade_id_atual=grade.id
@@ -1660,7 +1699,9 @@ class GradeController:
                 dias=dias,
                 permitir_excedente=permitir_excedente or is_admin,
                 exigir_carga_completa_ou_justificativa=exigir_completa,
-                observacao=obs_efetiva
+                observacao=obs_efetiva,
+                posto_id=int(posto_efetivo) if posto_efetivo else None,
+                grade_id_atual=grade.id
             )
 
         atualizado = await GradeProvider.update(session, id, data, dias, username)
@@ -1718,7 +1759,7 @@ class GradeController:
         if not is_admin:
             for t_func_id in target_func_ids:
                 t_existente = await GradeProvider.get_by_funcionario_unidade_mes_ano(
-                    session, t_func_id, target_unidade_id, target_mes, target_ano
+                    session, t_func_id, target_unidade_id, target_mes, target_ano, posto_id=target_posto_id
                 )
                 if t_existente and t_existente.status == "Publicada":
                     raise HTTPException(

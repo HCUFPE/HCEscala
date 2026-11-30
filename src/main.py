@@ -366,6 +366,88 @@ async def lifespan(app: FastAPI):
                                 usados[base_login] = 1
                                 login_gerado = base_login
                             cursor.execute("UPDATE funcionarios SET login_rede = ? WHERE id = ?", (login_gerado, f_id))
+
+                # 2.9 Garantir que a tabela grades permita gravação por Posto de Serviço (uq_grade_func_uorg_posto_mes_ano)
+                # e preencher posto_id automaticamente nas grades legadas a partir da lotação ativa do colaborador
+                cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='grades'")
+                grades_sql_row = cursor.fetchone()
+                grades_sql_str = (grades_sql_row[0] if grades_sql_row else "") or ""
+                if grades_sql_str and "uq_grade_func_uorg_posto_mes_ano" not in grades_sql_str:
+                    print("Migrando constraint de unicidade da tabela 'grades' para incluir 'posto_id' (gravação por posto de serviço)...")
+                    cursor.execute("PRAGMA foreign_keys=OFF")
+                    cursor.execute("""
+                        CREATE TABLE IF NOT EXISTS grades_new (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            funcionario_id INTEGER NOT NULL,
+                            uorg_id INTEGER NOT NULL,
+                            posto_id INTEGER,
+                            mes INTEGER NOT NULL,
+                            ano INTEGER NOT NULL,
+                            status VARCHAR(50) NOT NULL DEFAULT 'Rascunho',
+                            observacao VARCHAR(500),
+                            enviado_por VARCHAR(100),
+                            data_envio DATETIME,
+                            revisado_por VARCHAR(100),
+                            data_revisao DATETIME,
+                            aprovado_por VARCHAR(100),
+                            data_aprovacao DATETIME,
+                            publicado_por VARCHAR(100),
+                            data_publicacao DATETIME,
+                            versao_publicada INTEGER DEFAULT 0,
+                            devolvido_por VARCHAR(100),
+                            data_devolucao DATETIME,
+                            justificativa_devolucao VARCHAR(500),
+                            login VARCHAR(100) NOT NULL,
+                            data_alteracao DATETIME,
+                            CONSTRAINT uq_grade_func_uorg_posto_mes_ano UNIQUE (funcionario_id, uorg_id, posto_id, mes, ano),
+                            FOREIGN KEY(funcionario_id) REFERENCES funcionarios (id),
+                            FOREIGN KEY(uorg_id) REFERENCES uorgs (id),
+                            FOREIGN KEY(posto_id) REFERENCES postos (id)
+                        )
+                    """)
+                    cursor.execute("""
+                        INSERT OR IGNORE INTO grades_new (
+                            id, funcionario_id, uorg_id, posto_id, mes, ano, status, observacao,
+                            enviado_por, data_envio, revisado_por, data_revisao, aprovado_por, data_aprovacao,
+                            publicado_por, data_publicacao, versao_publicada, devolvido_por, data_devolucao,
+                            justificativa_devolucao, login, data_alteracao
+                        )
+                        SELECT
+                            id, funcionario_id, uorg_id, posto_id, mes, ano, status, observacao,
+                            enviado_por, data_envio, revisado_por, data_revisao, aprovado_por, data_aprovacao,
+                            publicado_por, data_publicacao, versao_publicada, devolvido_por, data_devolucao,
+                            justificativa_devolucao, login, data_alteracao
+                        FROM grades
+                    """)
+                    cursor.execute("DROP TABLE grades")
+                    cursor.execute("ALTER TABLE grades_new RENAME TO grades")
+                    cursor.execute("CREATE INDEX IF NOT EXISTS ix_grades_funcionario_id ON grades (funcionario_id)")
+                    cursor.execute("CREATE INDEX IF NOT EXISTS ix_grades_uorg_id ON grades (uorg_id)")
+                    cursor.execute("CREATE INDEX IF NOT EXISTS ix_grades_posto_id ON grades (posto_id)")
+                    cursor.execute("PRAGMA foreign_keys=ON")
+                    print("Tabela 'grades' migrada com sucesso para gravação por posto de serviço.")
+
+                # Preencher posto_id de grades existentes que estavam com posto_id NULL a partir da lotação do colaborador na UORG
+                cursor.execute("""
+                    UPDATE grades
+                    SET posto_id = (
+                        SELECT fl.posto_id
+                        FROM funcionarios_lotacoes fl
+                        WHERE fl.funcionario_id = grades.funcionario_id
+                          AND fl.uorg_id = grades.uorg_id
+                          AND fl.posto_id IS NOT NULL
+                        ORDER BY (CASE WHEN fl.data_fim IS NULL THEN 0 ELSE 1 END), fl.data_inicio DESC
+                        LIMIT 1
+                    )
+                    WHERE posto_id IS NULL
+                      AND EXISTS (
+                          SELECT 1
+                          FROM funcionarios_lotacoes fl2
+                          WHERE fl2.funcionario_id = grades.funcionario_id
+                            AND fl2.uorg_id = grades.uorg_id
+                            AND fl2.posto_id IS NOT NULL
+                      )
+                """)
             except Exception as e_ger:
                 print(f"Aviso ao verificar tabelas usuario_gerencias/audit_logs/grade_movimentacoes: {e_ger}")
 

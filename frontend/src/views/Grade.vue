@@ -5492,7 +5492,8 @@ const onCriarPostoChange = () => {
 };
 
 const onFuncionarioChange = async () => {
-  // Ao selecionar um colaborador no modo criação, preenche automaticamente os dias de férias com 'FE' e os bloqueia
+  // Ao selecionar um colaborador no modo criação, preenche automaticamente os dias de férias com 'FE' e os bloqueia,
+  // e se o posto de serviço ainda não estiver preenchido, seleciona automaticamente o posto ativo do colaborador na unidade
   setupCriarDias();
   if (criarForm.funcionario_id) {
     try {
@@ -5503,6 +5504,17 @@ const onFuncionarioChange = async () => {
           todosFuncionarios.value[idx] = resFunc.data;
         } else {
           todosFuncionarios.value.push(resFunc.data);
+        }
+        if (!criarForm.posto_id && Array.isArray(resFunc.data.lotacoes)) {
+          const lotUnid = resFunc.data.lotacoes.find(
+            (l: any) =>
+              (Number(l.uorg_id || l.unidade_id) === Number(criarForm.unidade_id)) &&
+              l.posto_id &&
+              (!l.data_fim || String(l.data_fim).trim() === '')
+          );
+          if (lotUnid?.posto_id) {
+            criarForm.posto_id = Number(lotUnid.posto_id);
+          }
         }
       }
     } catch (e) {
@@ -5519,7 +5531,7 @@ const openCriarModal = () => {
   editingRowFallback.value = null;
   criarForm.funcionario_id = 0;
   criarForm.unidade_id = selectedUnidadeId.value || (unidades.value[0]?.id || 1);
-  criarForm.posto_id = null;
+  criarForm.posto_id = selectedPostoId.value ? Number(selectedPostoId.value) : null;
   criarForm.mes = selectedMes.value;
   criarForm.ano = selectedAno.value;
   criarForm.status = 'Rascunho';

@@ -400,7 +400,8 @@ class GradeProvider:
         funcionario_id: int, 
         unidade_id: int, 
         mes: int, 
-        ano: int
+        ano: int,
+        posto_id: Optional[int] = None
     ) -> Optional[Grade]:
         stmt = select(Grade).options(
             selectinload(Grade.dias).selectinload(GradeDia.escala)
@@ -413,7 +414,23 @@ class GradeProvider:
             )
         )
         result = await session.execute(stmt)
-        return result.scalars().first()
+        grades_unit = result.scalars().all()
+        if not grades_unit:
+            return None
+
+        if posto_id is not None:
+            # 1. Busca exata pela grade deste posto de serviço
+            match_posto = next((g for g in grades_unit if g.posto_id == int(posto_id)), None)
+            if match_posto:
+                return match_posto
+            # 2. Compatibilidade com registros legados sem posto_id preenchido (se for o único registro e estiver com posto_id None)
+            if len(grades_unit) == 1 and grades_unit[0].posto_id is None:
+                return grades_unit[0]
+            return None
+
+        # Se posto_id não foi informado, prefere grade com posto_id None ou a primeira da unidade
+        match_none = next((g for g in grades_unit if g.posto_id is None), None)
+        return match_none or grades_unit[0]
 
     @staticmethod
     async def get_matrix_data(
@@ -587,17 +604,27 @@ class GradeProvider:
             else:
                 lotacao_atual = lotacoes_ativas[0] if lotacoes_ativas else None
 
-            # Determinar a grade atual e outras grades
+            # Determinar a grade atual e outras grades (considerando o posto de serviço da lotação atual)
+            posto_referencia = posto_id if posto_id is not None else (lotacao_atual.posto_id if lotacao_atual else None)
             if target_uorg_ids:
                 if posto_id:
                     grade_atual = next((g for g in func_grades if g.uorg_id in target_uorg_ids and g.posto_id == posto_id), None)
-                    # Não usar fallback para grades de outros postos quando um posto específico foi selecionado
+                    if not grade_atual:
+                        # Fallback apenas para grade legada na mesma unidade que ainda esteja com posto_id == None
+                        grade_atual = next((g for g in func_grades if g.uorg_id in target_uorg_ids and g.posto_id is None), None)
                 else:
-                    grade_atual = next((g for g in func_grades if g.uorg_id in target_uorg_ids), None)
+                    if posto_referencia:
+                        grade_atual = next((g for g in func_grades if g.uorg_id in target_uorg_ids and g.posto_id == posto_referencia), None)
+                    else:
+                        grade_atual = None
+                    if not grade_atual:
+                        grade_atual = next((g for g in func_grades if g.uorg_id in target_uorg_ids), None)
                 outras_grades = [g for g in func_grades if g.id != (grade_atual.id if grade_atual else None)]
             else:
                 if posto_id:
                     grade_atual = next((g for g in func_grades if g.posto_id == posto_id), None)
+                elif posto_referencia:
+                    grade_atual = next((g for g in func_grades if g.posto_id == posto_referencia), None) or (func_grades[0] if func_grades else None)
                 else:
                     grade_atual = func_grades[0] if func_grades else None
                 outras_grades = [g for g in func_grades if g.id != (grade_atual.id if grade_atual else None)]
@@ -659,7 +686,14 @@ class GradeProvider:
             if ferias_no_mes and grade_atual is None and not apenas_publicadas:
                 target_u_id = lotacao_atual.uorg_id if lotacao_atual else (unidade_id if unidade_id else None)
                 if target_u_id:
-                    existing_ferias_grade = next((g for g in func_grades if g.uorg_id == target_u_id), None)
+                    existing_ferias_grade = next(
+                        (
+                            g for g in func_grades
+                            if g.uorg_id == target_u_id
+                            and (resolved_posto_id is None or g.posto_id == resolved_posto_id or g.posto_id is None)
+                        ),
+                        None
+                    )
                     if not existing_ferias_grade:
                         nova_grade_ferias = Grade(
                             funcionario_id=func_obj.id,
@@ -2462,8 +2496,10 @@ class GradeProvider:
                 if not src_grade:
                     continue
 
+                posto_final = target_posto_id or src_grade.posto_id
+
                 existing_grade = await GradeProvider.get_by_funcionario_unidade_mes_ano(
-                    session, f_id, target_unidade_id, target_mes, target_ano
+                    session, f_id, target_unidade_id, target_mes, target_ano, posto_id=posto_final
                 )
 
                 func_ferias_list = ferias_por_func.get(f_id, [])
@@ -2499,8 +2535,6 @@ class GradeProvider:
                             "legenda_sigla": src_dia.legenda_sigla,
                             "descricao": src_dia.descricao
                         })
-
-                posto_final = target_posto_id or src_grade.posto_id
 
                 if existing_grade:
                     updated = await GradeProvider.update(
@@ -2548,8 +2582,9 @@ class GradeProvider:
         source_dias = {d.dia: d for d in source_grade.dias}
 
         for target_func_id in target_func_ids:
+            posto_final = target_posto_id or source_grade.posto_id
             existing_grade = await GradeProvider.get_by_funcionario_unidade_mes_ano(
-                session, target_func_id, target_unidade_id, target_mes, target_ano
+                session, target_func_id, target_unidade_id, target_mes, target_ano, posto_id=posto_final
             )
 
             func_ferias_list = ferias_por_func.get(target_func_id, [])

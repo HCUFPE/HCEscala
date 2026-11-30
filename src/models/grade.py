@@ -55,7 +55,7 @@ class Grade(Base):
         return self.uorg_id
 
     __table_args__ = (
-        UniqueConstraint("funcionario_id", "uorg_id", "mes", "ano", name="uq_grade_func_uorg_mes_ano"),
+        UniqueConstraint("funcionario_id", "uorg_id", "posto_id", "mes", "ano", name="uq_grade_func_uorg_posto_mes_ano"),
     )
 
 
