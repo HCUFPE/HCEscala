@@ -391,11 +391,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
+from .version import VERSION
 
 app = FastAPI(
     title="HC Escalas — Sistema de Gestão de Escalas de Serviço do Hospital das Clínicas da UFPE",
     description="API do Sistema de Gestão de Escalas de Serviço do Hospital das Clínicas da UFPE (HC-UFPE / EBSERH).",
-    version="1.0.0",
+    version=VERSION,
     lifespan=lifespan,
 )
 
