@@ -32,6 +32,10 @@ class Settings:
     JWT_EXP_HOURS: int = int(os.getenv("JWT_EXP_HOURS", "24"))
     REFRESH_TOKEN_EXP_DAYS: int = int(os.getenv("REFRESH_TOKEN_EXP_DAYS", "30"))
 
+    # Contas de Teste por Perfil (Homologação — desabilitadas por padrão)
+    ENABLE_TEST_USERS: bool = os.getenv("ENABLE_TEST_USERS", "false").strip().lower() in ("1", "true", "yes", "on")
+    TEST_USERS_PASSWORD: str = os.getenv("TEST_USERS_PASSWORD", "")
+
     # CORS
     CORS_ORIGINS: list[str] = [
         origin.strip()

@@ -12,7 +12,7 @@ class FuncionarioController:
     async def get_by_id(session: AsyncSession, id: int):
         funcionario = await FuncionarioProvider.get_by_id(session, id)
         if not funcionario:
-            raise HTTPException(status_code=404, detail="Funcionário não encontrado.")
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
         return funcionario
 
     @staticmethod
@@ -56,7 +56,7 @@ class FuncionarioController:
             
         existente = await FuncionarioProvider.get_by_matricula(session, data["matricula"])
         if existente:
-            raise HTTPException(status_code=400, detail="Já existe um funcionário com esta matrícula.")
+            raise HTTPException(status_code=400, detail="Já existe um colaborador com esta matrícula.")
             
         return await FuncionarioProvider.create(session, data, login)
 
@@ -64,14 +64,14 @@ class FuncionarioController:
     async def update(session: AsyncSession, id: int, data: dict, login: str):
         funcionario = await FuncionarioProvider.get_by_id(session, id)
         if not funcionario:
-            raise HTTPException(status_code=404, detail="Funcionário não encontrado.")
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
             
         if "matricula" in data:
             data["matricula"] = FuncionarioController._sanitize_matricula(data["matricula"])
             if data["matricula"] != funcionario.matricula:
                 existente = await FuncionarioProvider.get_by_matricula(session, data["matricula"])
                 if existente:
-                    raise HTTPException(status_code=400, detail="Já existe um funcionário com esta matrícula.")
+                    raise HTTPException(status_code=400, detail="Já existe um colaborador com esta matrícula.")
         
         if "nome" in data and data["nome"]:
             data["nome"] = data["nome"].strip().upper()
@@ -87,7 +87,7 @@ class FuncionarioController:
     async def delete(session: AsyncSession, id: int):
         funcionario = await FuncionarioProvider.get_by_id(session, id)
         if not funcionario:
-            raise HTTPException(status_code=404, detail="Funcionário não encontrado.")
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
             
         from sqlalchemy import select, func
         from src.models.grade import Grade
@@ -115,8 +115,8 @@ class FuncionarioController:
 
         sucesso = await FuncionarioProvider.delete(session, id)
         if not sucesso:
-            raise HTTPException(status_code=500, detail="Erro ao excluir o funcionário.")
-        return {"message": "Funcionário excluído com sucesso."}
+            raise HTTPException(status_code=500, detail="Erro ao excluir o colaborador.")
+        return {"message": "Colaborador excluído com sucesso."}
 
     @staticmethod
     async def ajustar_inicio_lotacoes_abertas(session: AsyncSession, login: str):
@@ -130,7 +130,7 @@ class FuncionarioController:
     async def add_lotacao(session: AsyncSession, funcionario_id: int, data: dict, login: str):
         funcionario = await FuncionarioProvider.get_by_id(session, funcionario_id)
         if not funcionario:
-            raise HTTPException(status_code=404, detail="Funcionário não encontrado.")
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
         
         return await FuncionarioProvider.add_lotacao(session, funcionario_id, data, login)
 
@@ -138,7 +138,7 @@ class FuncionarioController:
     async def update_lotacao(session: AsyncSession, funcionario_id: int, lotacao_id: int, data: dict, login: str):
         funcionario = await FuncionarioProvider.get_by_id(session, funcionario_id)
         if not funcionario:
-            raise HTTPException(status_code=404, detail="Funcionário não encontrado.")
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
             
         lotacao = await FuncionarioProvider.update_lotacao(session, lotacao_id, data, login)
         if not lotacao:
@@ -168,7 +168,7 @@ class FuncionarioController:
         await FuncionarioController._verificar_permissao_divgp_ferias(session, login, user_groups)
         funcionario = await FuncionarioProvider.get_by_id(session, funcionario_id)
         if not funcionario:
-            raise HTTPException(status_code=404, detail="Funcionário não encontrado.")
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
             
         if data["data_inicio"] > data["data_fim"]:
             raise HTTPException(status_code=400, detail="Data de início não pode ser maior que a data de fim.")
@@ -180,7 +180,7 @@ class FuncionarioController:
         await FuncionarioController._verificar_permissao_divgp_ferias(session, login, user_groups)
         funcionario = await FuncionarioProvider.get_by_id(session, funcionario_id)
         if not funcionario:
-            raise HTTPException(status_code=404, detail="Funcionário não encontrado.")
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
 
         if data.get("data_inicio") and data.get("data_fim") and data["data_inicio"] > data["data_fim"]:
             raise HTTPException(status_code=400, detail="Data de início não pode ser maior que a data de fim.")

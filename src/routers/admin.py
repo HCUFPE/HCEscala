@@ -24,12 +24,19 @@ class GerarBackupRequest(BaseModel):
     nome_base: Optional[str] = None
 
 
-async def verify_admin_group(current_user: dict = Depends(auth_handler.decode_token)):
-    ADMIN_GROUP = "GLO-SEC-HCPE-SETISD"
+ADMIN_GROUP = "GLO-SEC-HCPE-SETISD"
+
+
+async def verify_admin_group(
+    current_user: dict = Depends(auth_handler.decode_token),
+    session: AsyncSession = Depends(get_app_db_session)
+):
+    from src.providers.gerencia_provider import GerenciaProvider
     groups = current_user.get("groups", []) or []
-    username = (current_user.get("username") or current_user.get("sub") or "").lower()
-    if ADMIN_GROUP not in groups and username != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough privileges")
+    username = current_user.get("username") or current_user.get("sub") or ""
+    scope = await GerenciaProvider.get_user_scope(session, username, groups)
+    if not scope.get("is_system_admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Acesso restrito ao perfil Administrador do sistema.")
     return current_user
 
 

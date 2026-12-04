@@ -165,35 +165,58 @@ class GerenciaProvider:
     @staticmethod
     async def get_user_scope(session: AsyncSession, usuario: str, user_groups: List[str] = None) -> Dict[str, Any]:
         """
-        Resolve o escopo hierárquico de acesso do usuário atual.
-        Retorna dicionário contendo o nível de autoridade e as UORGs/postos acessíveis.
+        Resolve o escopo hierárquico de acesso do usuário atual (Conectividade Híbrida RBAC).
+        Quando o usuário possui atribuição explícita cadastrada em `usuario_gerencias`
+        (ex: POSTO ou UORG), o perfil local tem precedência sobre grupos genéricos do AD
+        (como GLO-SEC-HCPE-SETISD), garantindo que o papel atribuído na aplicação seja respeitado.
         """
         user_groups = user_groups or []
-        is_global_admin = (
-            "GLO-SEC-HCPE-SETISD" in user_groups 
-            or "DIVGP" in user_groups 
-            or "DIGP" in user_groups 
-            or usuario.lower() in ["admin", "root"]
+        uname_lower = (usuario or "").strip().lower()
+        is_root_account = uname_lower in ["admin", "root"]
+        in_setisd_group = "GLO-SEC-HCPE-SETISD" in user_groups
+        in_divgp_group = (
+            "DIVGP" in user_groups
+            or "DIVGP." in user_groups
+            or "DIGP" in user_groups
         )
 
         gerencias = await GerenciaProvider.get_by_usuario(session, usuario)
-        
-        # Se tiver registro DIVGP_ADMIN / DIGP_ADMIN no banco ou pertencer ao grupo AD administrador
-        if is_global_admin or any(g.nivel in ["DIVGP_ADMIN", "DIGP_ADMIN"] for g in gerencias):
+        has_explicit_gerencia = len(gerencias) > 0
+        has_local_divgp_admin = any(g.nivel in ["DIVGP_ADMIN", "DIGP_ADMIN"] for g in gerencias)
+
+        # 1. Contas root locais ou atribuição explícita DIVGP_ADMIN / DIGP_ADMIN na tabela local
+        if is_root_account or has_local_divgp_admin:
             return {
                 "usuario": usuario,
                 "is_admin": True,
+                "is_system_admin": bool(is_root_account or in_setisd_group),
+                "has_explicit_gerencia": has_explicit_gerencia,
                 "nivel": "DIVGP_ADMIN",
                 "descricao_escopo": "Administrador Geral / DIVGP (Acesso Irrestrito)",
-                "uorg_ids": None, # None = todas
+                "uorg_ids": None,  # None = todas
                 "unidade_ids": None,
                 "posto_ids": None
             }
 
+        # 2. Se NÃO possui gerência explícita no banco, aplica fallback pelos grupos do AD
         if not gerencias:
+            if in_setisd_group or in_divgp_group:
+                return {
+                    "usuario": usuario,
+                    "is_admin": True,
+                    "is_system_admin": bool(in_setisd_group),
+                    "has_explicit_gerencia": False,
+                    "nivel": "DIVGP_ADMIN",
+                    "descricao_escopo": "Administrador Geral / DIVGP (Acesso Irrestrito)",
+                    "uorg_ids": None,
+                    "unidade_ids": None,
+                    "posto_ids": None
+                }
             return {
                 "usuario": usuario,
                 "is_admin": False,
+                "is_system_admin": False,
+                "has_explicit_gerencia": False,
                 "nivel": "COLABORADOR",
                 "descricao_escopo": "Colaborador sem atribuição de gerência",
                 "uorg_ids": [],
@@ -201,7 +224,7 @@ class GerenciaProvider:
                 "posto_ids": []
             }
 
-        # Consolidar escopo de múltiplos registros de gerência do usuário (se houver)
+        # 3. Usuário possui gerência explícita local (UORG / POSTO) — prevalece sobre grupo genérico do AD
         uorg_ids_set = set()
         posto_ids_set = set()
         maior_nivel = "COLABORADOR"
@@ -231,12 +254,36 @@ class GerenciaProvider:
         return {
             "usuario": usuario,
             "is_admin": False,
+            "is_system_admin": False,
+            "has_explicit_gerencia": True,
             "nivel": maior_nivel,
             "descricao_escopo": f"Gestão de Nível {maior_nivel}",
             "uorg_ids": list(uorg_ids_set),
-            "unidade_ids": list(uorg_ids_set), # alias para compatibilidade
+            "unidade_ids": list(uorg_ids_set),  # alias para compatibilidade
             "posto_ids": list(posto_ids_set) if posto_ids_set else None
         }
+
+    @staticmethod
+    async def unidade_tem_postos_servico(session: AsyncSession, uorg_id: int) -> bool:
+        """
+        Verifica se a UORG possui ao menos um Posto de Serviço distinto do próprio nome da unidade.
+        Unidades sem postos de serviço específicos (nenhum posto ou apenas o posto espelho com o mesmo nome da UORG)
+        não necessitam da etapa intermediária de revisão (posto -> unidade) e encaminham direto à DIVGP.
+        """
+        stmt_uorg = select(Uorg).where(Uorg.id == uorg_id)
+        res_u = await session.execute(stmt_uorg)
+        uorg = res_u.scalars().first()
+        uorg_nome_norm = (uorg.nome or "").strip().lower() if uorg else ""
+
+        stmt_postos = select(Posto).where(Posto.uorg_id == uorg_id)
+        res_p = await session.execute(stmt_postos)
+        postos = res_p.scalars().all()
+
+        for p in postos:
+            p_nome_norm = (p.nome or "").strip().lower()
+            if p_nome_norm and p_nome_norm != "geral" and p_nome_norm != uorg_nome_norm:
+                return True
+        return False
 
     @staticmethod
     async def is_top_level_manager(
@@ -246,24 +293,27 @@ class GerenciaProvider:
         user_groups: List[str] = None
     ) -> bool:
         """
-        Verifica se o usuário é o gestor do nível hierárquico mais alto para a UORG informada,
-        sendo o único autorizado a homologar e liberar a escala para publicação pela DIVGP.
-        Chefias subordinadas devem liberar para a UORG Superior imediata.
+        Verifica se o usuário atua como Chefia da Unidade (nível UORG/UNIDADE/SETOR na própria UORG
+        ou em qualquer UORG ancestral superior) ou Administrador/DIVGP.
+        Somente gestores exclusivamente de nível POSTO (ou sem gerência) precisam encaminhar
+        para revisão da Chefia da Unidade antes da DIVGP.
         """
         user_groups = user_groups or []
-        if (
-            "GLO-SEC-HCPE-SETISD" in user_groups 
-            or "DIVGP" in user_groups 
-            or "DIGP" in user_groups 
-            or usuario.lower() in ["admin", "root"]
-        ):
+        if (usuario or "").strip().lower() in ["admin", "root"]:
             return True
 
         gerencias = await GerenciaProvider.get_by_usuario(session, usuario)
-        if any(g.nivel in ["DIVGP_ADMIN", "DIGP_ADMIN"] for g in gerencias):
-            return True
-
-        if not gerencias:
+        if gerencias:
+            if any(g.nivel in ["DIVGP_ADMIN", "DIGP_ADMIN"] for g in gerencias):
+                return True
+        else:
+            if (
+                "GLO-SEC-HCPE-SETISD" in user_groups
+                or "DIVGP" in user_groups
+                or "DIVGP." in user_groups
+                or "DIGP" in user_groups
+            ):
+                return True
             return False
 
         # Obter a UORG da escala
@@ -275,19 +325,21 @@ class GerenciaProvider:
 
         user_uorg_ids = set(g.uorg_id for g in gerencias if g.uorg_id and g.nivel in ["UORG", "SETOR", "UNIDADE"])
 
-        # Se o usuário é gestor apenas no nível POSTO, ele nunca é top level da UORG
+        # Se o usuário é gestor apenas no nível POSTO, ele precisa enviar para revisão da Chefia da Unidade
         if not user_uorg_ids:
             return False
 
-        # 1. Se a UORG atual já é raiz (sem pai) e o usuário tem gestão direta dela
-        if current_uorg.uorg_pai_id is None and current_uorg.id in user_uorg_ids:
+        # 1. Se o usuário é Chefe da própria UORG (nivel UORG/UNIDADE/SETOR)
+        if current_uorg.id in user_uorg_ids:
             return True
 
-        # 2. Rastrear a cadeia de ancestrais até o topo
-        ancestor_ids = []
+        # 2. Se o usuário possui atribuição de gerência em QUALQUER ancestral superior
         curr_pai_id = current_uorg.uorg_pai_id
-        while curr_pai_id is not None:
-            ancestor_ids.append(curr_pai_id)
+        visited = {current_uorg.id}
+        while curr_pai_id is not None and curr_pai_id not in visited:
+            visited.add(curr_pai_id)
+            if curr_pai_id in user_uorg_ids:
+                return True
             stmt_p = select(Uorg).where(Uorg.id == curr_pai_id)
             res_p = await session.execute(stmt_p)
             p_obj = res_p.scalars().first()
@@ -295,15 +347,4 @@ class GerenciaProvider:
                 break
             curr_pai_id = p_obj.uorg_pai_id
 
-        # Se a UORG não tem ancestrais (é raiz)
-        if not ancestor_ids:
-            return current_uorg.id in user_uorg_ids
-
-        # Se o usuário possui atribuição de gerência em QUALQUER ancestral superior (ex: Superintendência, Gerência de Atenção à Saúde, Divisão),
-        # ele atua como autoridade hierárquica superior sobre a UORG e tem permissão para liberar para a DIVGP.
-        for anc_id in ancestor_ids:
-            if anc_id in user_uorg_ids:
-                return True
-
-        # Se o usuário é gestor apenas da própria UORG folha e nenhum superior da cadeia, ele é gestor subordinado
         return False

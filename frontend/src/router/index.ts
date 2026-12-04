@@ -59,21 +59,25 @@ const routes = [
     path: '/legendas',
     name: 'Legendas',
     component: Legendas,
+    meta: { requiresAuth: true, requiresDivgpOrAdmin: true },
   },
   {
     path: '/escalas',
     name: 'Escalas',
     component: Escalas,
+    meta: { requiresAuth: true, requiresDivgpOrAdmin: true },
   },
   {
     path: '/cargos',
     name: 'Cargos',
-    component: () => import('../views/Cargos.vue')
+    component: () => import('../views/Cargos.vue'),
+    meta: { requiresAuth: true, requiresDivgpOrAdmin: true },
   },
   {
     path: '/vinculos',
     name: 'Vinculos',
-    component: () => import('../views/Vinculos.vue')
+    component: () => import('../views/Vinculos.vue'),
+    meta: { requiresAuth: true, requiresDivgpOrAdmin: true },
   },
   {
     path: '/organizacao',
@@ -88,19 +92,20 @@ const routes = [
   {
     path: '/feriados',
     name: 'Feriados',
-    component: () => import('../views/Feriados.vue')
+    component: () => import('../views/Feriados.vue'),
+    meta: { requiresAuth: true, requiresDivgpOrAdmin: true },
   },
   {
     path: '/gerentes',
     name: 'Gerentes',
     component: () => import('../views/Gerentes.vue'),
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, requiresDivgpOrAdmin: true }
   },
   {
     path: '/painel-divgp',
     name: 'PainelDivgp',
     component: () => import('../views/PainelDivgp.vue'),
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, requiresDivgpOrAdmin: true }
   },
   {
     path: '/painel-digp',
@@ -142,9 +147,24 @@ router.beforeEach(async (to, _from, next: NavigationGuardNext) => {
     return next({ name: 'Login', query: { redirect: to.fullPath } });
   }
 
-  // Se a rota requerer administrador do sistema e o usuário não for admin
-  if (to.meta.requiresAdmin && !authStore.isAdmin) {
-    return next({ name: 'Home' });
+  // Se a rota requerer perfil Administrador do sistema (Logs & Auditoria, Backup)
+  if (to.meta.requiresAdmin) {
+    if (!authStore.user && authStore.accessToken) {
+      await authStore.fetchUser();
+    }
+    if (!authStore.isSystemAdmin) {
+      return next({ name: 'Home' });
+    }
+  }
+
+  // Se a rota requerer perfil Administrador ou Gerente DIVGP (Feriados, Códigos de Escala, Legendas, Cargos)
+  if (to.meta.requiresDivgpOrAdmin) {
+    if (!authStore.user && authStore.accessToken) {
+      await authStore.fetchUser();
+    }
+    if (!authStore.isDivgp) {
+      return next({ name: 'Home' });
+    }
   }
 
   next();

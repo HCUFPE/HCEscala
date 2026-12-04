@@ -22,6 +22,82 @@ JWT_EXP_HOURS = int(os.getenv("JWT_EXP_HOURS", 24))
 REFRESH_TOKEN_EXP_DAYS = int(os.getenv("REFRESH_TOKEN_EXP_DAYS", 30))
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/login")
 
+# --- Contas de Teste por Perfil (controladas exclusivamente por .env) ---
+
+TEST_USERS_CATALOG = {
+    "teste.admin": {
+        "username": "teste.admin",
+        "displayName": ["Teste — Administrador do Sistema"],
+        "department": ["SETISD (Perfil Teste)"],
+        "groups": ["GLO-SEC-HCPE-SETISD", "Users"],
+        "email": "teste.admin@hcpe.ebserh.gov.br",
+    },
+    "teste.administrador": {
+        "username": "teste.administrador",
+        "displayName": ["Teste — Administrador do Sistema"],
+        "department": ["SETISD (Perfil Teste)"],
+        "groups": ["GLO-SEC-HCPE-SETISD", "Users"],
+        "email": "teste.administrador@hcpe.ebserh.gov.br",
+    },
+    "teste.divgp": {
+        "username": "teste.divgp",
+        "displayName": ["Teste — Gerente DIVGP"],
+        "department": ["DIVGP (Perfil Teste)"],
+        "groups": ["DIVGP", "Users"],
+        "email": "teste.divgp@hcpe.ebserh.gov.br",
+    },
+    "teste.chefe.unidade": {
+        "username": "teste.chefe.unidade",
+        "displayName": ["Teste — Chefe de Unidade"],
+        "department": ["Unidade de Sistema Urinário (Perfil Teste)"],
+        "groups": ["Users"],
+        "email": "teste.chefe.unidade@hcpe.ebserh.gov.br",
+    },
+    "teste.posto": {
+        "username": "teste.posto",
+        "displayName": ["Teste — Supervisor de Posto"],
+        "department": ["Enfermaria / Sistema Urinário (Perfil Teste)"],
+        "groups": ["Users"],
+        "email": "teste.posto@hcpe.ebserh.gov.br",
+    },
+    "teste.colaborador": {
+        "username": "teste.colaborador",
+        "displayName": ["Teste — Colaborador Comum"],
+        "department": ["Colaborador (Perfil Teste)"],
+        "groups": ["Users"],
+        "email": "teste.colaborador@hcpe.ebserh.gov.br",
+    },
+}
+
+
+def authenticate_test_user(username: str, password: str | None) -> dict | None:
+    """
+    Autentica contas de teste multi-perfil quando ENABLE_TEST_USERS=true e TEST_USERS_PASSWORD
+    estiver configurado no ambiente (.env). Retorna None se o usuário não for conta de teste
+    ou se o modo de contas de teste estiver desabilitado.
+    """
+    enabled = os.getenv("ENABLE_TEST_USERS", "false").strip().lower() in ("1", "true", "yes", "on")
+    configured_password = os.getenv("TEST_USERS_PASSWORD", "")
+    if not enabled or not configured_password or not username:
+        return None
+
+    uname_key = username.strip().lower()
+    profile = TEST_USERS_CATALOG.get(uname_key)
+    if not profile:
+        return None
+
+    if password is not None and not secrets.compare_digest(password, configured_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+
+    return {
+        "username": profile["username"],
+        "displayName": list(profile["displayName"]),
+        "department": list(profile["department"]),
+        "groups": list(profile["groups"]),
+        "email": profile["email"],
+    }
+
+
 # --- Interface e Implementações de Provedor de Autenticação ---
 
 class AuthProviderInterface(ABC):
@@ -33,6 +109,9 @@ class AuthProviderInterface(ABC):
 class MockAuthProvider(AuthProviderInterface):
     """Provedor de autenticação mock para desenvolvimento offline."""
     def authenticate_user(self, username, password) -> dict:
+        test_profile = authenticate_test_user(username, password)
+        if test_profile is not None:
+            return test_profile
         print("--- Using Mock Authentication ---")
         admin_group = "GLO-SEC-HCPE-SETISD"
         if (username == "admin" and password in ("admin", None)) or password is None:
@@ -63,6 +142,11 @@ class ActiveDirectoryAuthProvider(AuthProviderInterface):
             raise RuntimeError("Active Directory is not configured. Check .env file.")
 
     def authenticate_user(self, username, password) -> dict:
+        test_profile = authenticate_test_user(username, password)
+        if test_profile is not None:
+            print(f"--- Authenticated test profile user: {test_profile['username']} ---")
+            return test_profile
+
         print(f"--- Starting AD Authentication (ldap3) for user: {username} ---")
         admin_group = "GLO-SEC-HCPE-SETISD"
 
@@ -223,8 +307,8 @@ class AuthHandler:
                     "displayName": ["Administrador"]
                 }
             payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"], options={"verify_exp": False})
-            if "groups" not in payload or not payload["groups"]:
-                payload["groups"] = [admin_group, "DIVGP", "DIGP", "Users"]
+            if "groups" not in payload or payload["groups"] is None:
+                payload["groups"] = []
             return payload
         except Exception:
             # Fallback total: autoriza como admin para qualquer token recebido

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from datetime import date
 from src.resources.database import get_app_db_session
 from src.auth.auth import auth_handler
@@ -28,9 +28,7 @@ class FeriadoUpdate(BaseModel):
 
 class FeriadoResponse(FeriadoBase):
     id: int
-
-    class Config:
-        orm_mode = True
+    model_config = ConfigDict(from_attributes=True)
 
 @router.get("", response_model=List[FeriadoResponse])
 async def list_feriados(

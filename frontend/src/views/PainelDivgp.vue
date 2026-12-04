@@ -278,16 +278,29 @@
                   {{ item.posto_nome }}
                 </td>
 
-                <!-- Carga Horária -->
+                <!-- Carga Horária (Calculada / Informada) -->
                 <td class="px-2.5 py-2.5 text-center">
-                  <div class="font-bold text-[11px]" :class="item.total_horas_escaladas >= item.carga_horaria_mensal_teto ? 'text-emerald-700' : 'text-gray-800'">
-                    {{ item.total_horas_escaladas }}h / {{ item.carga_horaria_mensal_teto }}h
-                  </div>
-                  <div class="text-[10px]" :class="item.saldo_horas > 0 ? 'text-amber-600' : (item.saldo_horas < 0 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-bold')">
-                    <span v-if="item.saldo_horas > 0">Faltam {{ item.saldo_horas }}h</span>
-                    <span v-else-if="item.saldo_horas < 0">Excede +{{ Math.abs(item.saldo_horas) }}h</span>
-                    <span v-else>✓ 100%</span>
-                  </div>
+                  <template v-if="item.carga_horaria_mensal_teto > 0">
+                    <div
+                      class="font-bold text-[11px]"
+                      :class="item.total_horas_escaladas === item.carga_horaria_mensal_teto ? 'text-emerald-700' : (item.total_horas_escaladas > item.carga_horaria_mensal_teto ? 'text-rose-700' : 'text-gray-800')"
+                    >
+                      {{ item.total_horas_escaladas }}h / {{ item.carga_horaria_mensal_teto }}h
+                    </div>
+                    <div class="text-[10px]" :class="item.saldo_horas > 0 ? 'text-amber-600' : (item.saldo_horas < 0 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-bold')">
+                      <span v-if="item.saldo_horas > 0">Faltam {{ item.saldo_horas }}h</span>
+                      <span v-else-if="item.saldo_horas < 0">Excede +{{ Math.abs(item.saldo_horas) }}h</span>
+                      <span v-else>✓ 100%</span>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <div class="font-bold text-[11px] text-gray-800">
+                      {{ item.total_horas_escaladas }}h / —
+                    </div>
+                    <div class="text-[10px] text-amber-700 font-medium">
+                      CH não informada
+                    </div>
+                  </template>
                 </td>
 
                 <!-- Status da Escala -->
@@ -546,7 +559,7 @@
                       class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300"
                       title="Unidade publicada individualmente para consulta"
                     >
-                      ✓ Unidade Publicada {{ u.versao_publicada ? `(v${u.versao_publicada})` : '' }}
+                      ✓ Unidade Publicada
                     </span>
                   </div>
                   <div class="text-[11px] text-gray-500">UORG Pai: {{ u.uorg_pai_nome || u.setor_nome }}</div>
@@ -605,10 +618,10 @@
                       }"
                     >
                       <span v-if="u.status_homologacao === 'HOMOLOGADA_100'">
-                        🟢 {{ u.is_republicada ? `Republicada (v${u.versao_publicada})` : `100% Publicada (v${u.versao_publicada || 1})` }}
+                        🟢 100% Publicada
                       </span>
                       <span v-else-if="u.status_homologacao === 'PARCIAL'">
-                        🟡 {{ u.versao_publicada ? `Parcial / Em Correção (v${u.versao_publicada})` : 'Parcial / Aguardando Publicação' }}
+                        🟡 Parcial / Aguardando Publicação
                       </span>
                       <span v-else>🔴 Sem Envio</span>
                     </span>
@@ -624,37 +637,26 @@
                 <!-- Ações Independentes por Unidade -->
                 <td class="px-4 py-3 text-center">
                   <div class="flex flex-wrap items-center justify-center gap-1.5">
-                    <!-- Publicar / Republicar Unidade Individualmente -->
+                    <!-- Publicar Unidade Individualmente -->
                     <button 
                       v-if="u.total_pendentes > 0 || !u.unidade_publicada"
                       @click="openPublicarUnidadeModal(u)"
                       class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
-                      :title="(u.versao_publicada && u.versao_publicada >= 1) ? 'Republicar unidade após correção (gera nova versão preservando a anterior)' : 'Publicar esta unidade individualmente sem aguardar as demais unidades'"
+                      title="Publicar esta unidade individualmente sem aguardar as demais unidades"
                     >
                       <CheckCircleIcon class="h-3.5 w-3.5" />
-                      <span>{{ (u.versao_publicada && u.versao_publicada >= 1) ? `Republicar (v${(u.versao_publicada || 1) + 1})` : 'Publicar Unidade' }}</span>
+                      <span>Publicar Unidade</span>
                     </button>
 
-                    <!-- Reabrir Unidade Publicada para Correção (preservando versão anterior) -->
+                    <!-- Reabrir Unidade Publicada para Correção -->
                     <button 
                       v-if="u.total_publicadas > 0"
                       @click="reabrirUnidadePublicada(u)"
                       class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                      title="Reabrir unidade publicada para ajustes/correção, preservando a versão publicada atual no histórico"
+                      title="Reabrir unidade publicada para ajustes/correção"
                     >
                       <LockOpenIcon class="h-3.5 w-3.5" />
                       <span>Reabrir p/ Correção</span>
-                    </button>
-
-                    <!-- Histórico de Versões Publicadas da Unidade -->
-                    <button 
-                      v-if="(u.total_versoes_publicadas && u.total_versoes_publicadas > 0) || u.unidade_publicada"
-                      @click="openVersoesUnidadeModal(u)"
-                      class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                      title="Consultar histórico de versões publicadas desta unidade e visualizar versões anteriores preservadas"
-                    >
-                      <ClockIcon class="h-3.5 w-3.5" />
-                      <span>Versões (v{{ u.versao_publicada || 1 }})</span>
                     </button>
 
                     <button 
@@ -693,7 +695,7 @@
               <span>Histórico de Escalas Publicadas (Consulta de Meses Anteriores)</span>
             </h2>
             <p class="text-xs text-gray-500 mt-0.5">
-              Registro histórico consolidado de todas as unidades, competências, versões e status de publicação/republicação.
+              Registro consolidado das unidades publicadas com data e responsável pela publicação.
             </p>
           </div>
           <div class="w-full sm:w-72">
@@ -712,7 +714,6 @@
               <tr>
                 <th class="px-4 py-3.5">Unidade</th>
                 <th class="px-4 py-3.5">Competência</th>
-                <th class="px-4 py-3.5 text-center">Versão</th>
                 <th class="px-4 py-3.5 text-center">Publicação</th>
                 <th class="px-4 py-3.5 text-center">Data & Responsável</th>
                 <th class="px-4 py-3.5 text-center">Ações</th>
@@ -720,12 +721,12 @@
             </thead>
             <tbody class="divide-y divide-gray-100">
               <tr v-if="loadingHistoricoEscalas">
-                <td colspan="6" class="py-12 text-center text-gray-500">
+                <td colspan="5" class="py-12 text-center text-gray-500">
                   Carregando histórico de escalas publicadas...
                 </td>
               </tr>
               <tr v-else-if="filteredHistoricoEscalas.length === 0">
-                <td colspan="6" class="py-12 text-center text-gray-500">
+                <td colspan="5" class="py-12 text-center text-gray-500">
                   Nenhuma escala publicada encontrada no histórico.
                 </td>
               </tr>
@@ -738,16 +739,10 @@
                   {{ h.competencia }}
                 </td>
                 <td class="px-4 py-3 text-center">
-                  <span class="px-2.5 py-0.5 rounded-md font-mono font-black text-xs bg-slate-100 text-slate-800 border border-slate-300">
-                    {{ h.versao }}
-                  </span>
-                </td>
-                <td class="px-4 py-3 text-center">
                   <span
-                    class="px-2.5 py-1 rounded-full text-[10.5px] font-bold border inline-flex items-center gap-1"
-                    :class="h.is_republicacao ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-emerald-100 text-emerald-900 border-emerald-300'"
+                    class="px-2.5 py-1 rounded-full text-[10.5px] font-bold border inline-flex items-center gap-1 bg-emerald-100 text-emerald-900 border-emerald-300"
                   >
-                    <span>{{ h.is_republicacao ? '🔄 Republicada' : '🟢 Publicada' }}</span>
+                    <span>🟢 Publicada</span>
                   </span>
                 </td>
                 <td class="px-4 py-3 text-center text-[11px] text-gray-600">
@@ -923,13 +918,13 @@
       </div>
     </div>
 
-    <!-- Modal: Publicação / Republicação Independente por Unidade -->
+    <!-- Modal: Publicação Independente por Unidade -->
     <div v-if="showPublicarUnidadeModal" class="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in" @click.self="showPublicarUnidadeModal = false">
       <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh]">
         <div class="px-6 py-4 bg-emerald-800 text-white flex justify-between items-center shrink-0">
           <div>
             <h3 class="text-base font-bold">
-              {{ (publicarTargetUnidade?.versao_publicada && publicarTargetUnidade.versao_publicada >= 1) ? `Republicar Unidade após Correção (Nova Versão v${publicarTargetUnidade.versao_publicada + 1})` : 'Publicação Independente da Unidade (Versão v1)' }}
+              Publicação Independente da Unidade
             </h3>
             <p class="text-xs text-emerald-100">
               Unidade: <b>{{ publicarTargetUnidade?.uorg_nome || publicarTargetUnidade?.unidade_nome }}</b> · Período: {{ mesesNomes[selectedMes - 1] }} / {{ selectedAno }}
@@ -946,10 +941,6 @@
           <template v-else-if="resumoPubUnidade">
             <div v-if="publicarUnidadeError" class="p-3 bg-rose-50 border border-rose-300 text-rose-800 rounded-xl text-xs font-semibold">
               ⚠️ {{ publicarUnidadeError }}
-            </div>
-
-            <div v-if="publicarTargetUnidade?.versao_publicada && publicarTargetUnidade.versao_publicada >= 1" class="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900">
-              <b>🔄 Preservação de Histórico:</b> Esta unidade já possui a <b>Versão v{{ publicarTargetUnidade.versao_publicada }}</b> publicada. Ao confirmar a republicação, será gerada a <b>Versão v{{ publicarTargetUnidade.versao_publicada + 1 }}</b> e a versão anterior ficará integralmente preservada para consulta no histórico.
             </div>
 
             <div class="grid grid-cols-3 gap-3 text-center">
@@ -977,13 +968,13 @@
 
             <div class="space-y-1.5">
               <label class="block text-xs font-bold uppercase text-gray-700">
-                Motivo / Observação da Publicação ou Republicação
-                <span v-if="(publicarTargetUnidade?.versao_publicada && publicarTargetUnidade.versao_publicada >= 1) || resumoPubUnidade.total_sem_escala > 0" class="text-rose-600">*</span>
+                Observação da Publicação
+                <span v-if="resumoPubUnidade.total_sem_escala > 0" class="text-rose-600">*</span>
               </label>
               <textarea 
                 v-model="pubUnidadeMotivo" 
                 rows="3"
-                placeholder="Informe o motivo da publicação ou os ajustes realizados para esta republicação..."
+                placeholder="Observação opcional sobre esta publicação..."
                 class="form-control text-xs w-full"
               ></textarea>
             </div>
@@ -1004,130 +995,7 @@
             :disabled="publicandoUnidade || !resumoPubUnidade || (resumoPubUnidade.total_sem_escala > 0 && !pubUnidadeForcarIncompleto)"
             class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
           >
-            {{ publicandoUnidade ? 'Publicando Unidade...' : ((publicarTargetUnidade?.versao_publicada && publicarTargetUnidade.versao_publicada >= 1) ? `Confirmar Republicação (v${publicarTargetUnidade.versao_publicada + 1})` : 'Confirmar Publicação da Unidade (v1)') }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal: Histórico de Versões Publicadas da Unidade (com preservação das versões anteriores) -->
-    <div v-if="showVersoesUnidadeModal" class="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in" @click.self="showVersoesUnidadeModal = false">
-      <div class="bg-white rounded-2xl shadow-xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[88vh]">
-        <div class="px-6 py-4 bg-paper-sidebar text-white flex justify-between items-center shrink-0">
-          <div>
-            <h3 class="text-base font-bold">
-              Histórico de Versões Publicadas · {{ versoesTargetUnidade?.uorg_nome || versoesTargetUnidade?.unidade_nome }}
-            </h3>
-            <p class="text-xs text-blue-200">
-              Competência: {{ mesesNomes[selectedMes - 1] }} / {{ selectedAno }} · Todas as versões anteriores são preservadas integralmente
-            </p>
-          </div>
-          <button @click="showVersoesUnidadeModal = false" class="text-white hover:text-gray-300 text-xl font-bold p-1 cursor-pointer">&times;</button>
-        </div>
-
-        <div class="p-6 overflow-y-auto flex-1 space-y-4">
-          <div v-if="loadingVersoesUnidade" class="py-12 text-center text-gray-500 text-xs">
-            Carregando histórico de versões publicadas da unidade...
-          </div>
-
-          <div v-else-if="versoesUnidadeLista.length === 0" class="py-12 text-center text-gray-500 text-xs">
-            Nenhuma versão publicada registrada para esta unidade no período selecionado.
-          </div>
-
-          <template v-else>
-            <!-- Seletor de Versões Publicadas -->
-            <div class="space-y-2">
-              <p class="text-xs font-bold uppercase text-gray-600">Versões Publicadas Registradas ({{ versoesUnidadeLista.length }}):</p>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div 
-                  v-for="(v, vIdx) in versoesUnidadeLista" 
-                  :key="v.id"
-                  @click="selectedVersaoSnapshot = v"
-                  class="p-3.5 rounded-xl border transition-all cursor-pointer flex items-start justify-between gap-2"
-                  :class="selectedVersaoSnapshot?.id === v.id ? 'bg-indigo-50/80 border-indigo-400 ring-2 ring-indigo-300' : 'bg-white border-gray-200 hover:bg-gray-50'"
-                >
-                  <div class="space-y-1">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <span class="px-2 py-0.5 rounded-full text-[10px] font-black" :class="vIdx === 0 ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-slate-200 text-slate-800'">
-                        Versão v{{ v.versao }} {{ vIdx === 0 ? '(Atual)' : '(Versão Anterior Preservada)' }}
-                      </span>
-                      <span v-if="v.is_republicacao" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                        🔄 Republicação após correção
-                      </span>
-                    </div>
-                    <div class="text-[11px] text-gray-600">
-                      📅 Publicada em <b>{{ formatDateTimeBR(v.data_publicacao) }}</b> por <b>{{ v.publicado_por }}</b>
-                    </div>
-                    <div class="text-[10.5px] text-gray-500">
-                      {{ v.total_escalas_publicadas }} de {{ v.total_colaboradores_unidade }} escala(s) incluída(s) nesta versão
-                    </div>
-                    <div v-if="v.motivo_republicacao" class="text-[11px] text-indigo-900 bg-white/80 px-2 py-1 rounded border border-indigo-200 mt-1">
-                      💬 {{ v.motivo_republicacao }}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Detalhe do Snapshot Preservado da Versão Selecionada -->
-            <div v-if="selectedVersaoSnapshot" class="border border-gray-200 rounded-xl overflow-hidden mt-4">
-              <div class="bg-slate-100 px-4 py-2.5 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div class="font-bold text-slate-800">
-                  📋 Snapshot Preservado da Versão v{{ selectedVersaoSnapshot.versao }} ({{ selectedVersaoSnapshot.uorg_nome }})
-                </div>
-                <div class="text-[11px] text-slate-600 font-mono">
-                  Data da Publicação: {{ formatDateTimeBR(selectedVersaoSnapshot.data_publicacao) }} · Autor: {{ selectedVersaoSnapshot.publicado_por }}
-                </div>
-              </div>
-              <div class="overflow-x-auto max-h-80">
-                <table class="w-full text-xs text-left">
-                  <thead class="bg-gray-50 text-gray-700 uppercase font-bold text-[10.5px] border-b border-gray-200">
-                    <tr>
-                      <th class="px-3 py-2">Colaborador (SIAPE)</th>
-                      <th class="px-3 py-2">Cargo / Posto</th>
-                      <th class="px-3 py-2 text-center">Carga Horária</th>
-                      <th class="px-3 py-2">Turnos Alocados na Versão v{{ selectedVersaoSnapshot.versao }}</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-gray-100">
-                    <tr v-for="esc in selectedVersaoSnapshot.escalas" :key="esc.funcionario_id" class="hover:bg-gray-50">
-                      <td class="px-3 py-2">
-                        <div class="font-bold text-gray-900">{{ esc.nome }}</div>
-                        <div class="text-[10px] text-gray-500 font-mono">SIAPE: {{ esc.matricula }}</div>
-                      </td>
-                      <td class="px-3 py-2 text-[11px] text-gray-600">
-                        <div>{{ esc.cargo }}</div>
-                        <div class="text-[10px] text-gray-400">Posto: {{ esc.posto_nome }}</div>
-                      </td>
-                      <td class="px-3 py-2 text-center font-mono font-bold text-[11px]">
-                        {{ esc.total_horas_escaladas }}h / {{ esc.carga_horaria_mensal_teto }}h
-                      </td>
-                      <td class="px-3 py-2">
-                        <div class="flex flex-wrap gap-1">
-                          <span 
-                            v-for="d in esc.dias" 
-                            :key="d.dia"
-                            class="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300"
-                          >
-                            D{{ d.dia }}:{{ d.sigla || (d.is_ferias ? 'FE' : '-') }}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </template>
-        </div>
-
-        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end shrink-0">
-          <button 
-            type="button" 
-            @click="showVersoesUnidadeModal = false" 
-            class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
-          >
-            Fechar
+            {{ publicandoUnidade ? 'Publicando Unidade...' : 'Confirmar Publicação da Unidade' }}
           </button>
         </div>
       </div>
@@ -1155,7 +1023,7 @@ import {
 
 import Card from '../components/Card.vue';
 import api from '../services/api';
-import gradeService, { GradeMovimentacaoItem, ResumoLoteUnidade, UnidadePublicacaoVersaoItem, HistoricoEscalaPublicadaUnidadeItem } from '../services/gradeService';
+import gradeService, { GradeMovimentacaoItem, ResumoLoteUnidade, HistoricoEscalaPublicadaUnidadeItem } from '../services/gradeService';
 import divgpService, { 
   DivgpSumario, 
   DivgpUnidadeStatusItem, 
@@ -1600,11 +1468,6 @@ const openPublicarUnidadeModal = async (u: DivgpUnidadeStatusItem) => {
 const confirmarPublicacaoUnidadeIndividual = async () => {
   if (!publicarTargetUnidade.value) return;
   const targetId = publicarTargetUnidade.value.uorg_id || publicarTargetUnidade.value.unidade_id;
-  const isRepub = Boolean(publicarTargetUnidade.value.versao_publicada && publicarTargetUnidade.value.versao_publicada >= 1);
-  if (isRepub && pubUnidadeMotivo.value.trim().length < 3) {
-    publicarUnidadeError.value = 'Informe o motivo/observação da republicação após correção (mínimo de 3 caracteres).';
-    return;
-  }
   publicandoUnidade.value = true;
   publicarUnidadeError.value = '';
   try {
@@ -1625,7 +1488,7 @@ const confirmarPublicacaoUnidadeIndividual = async () => {
 const reabrirUnidadePublicada = async (u: DivgpUnidadeStatusItem) => {
   const targetId = u.uorg_id || u.unidade_id;
   const uNome = u.uorg_nome || u.unidade_nome;
-  const motivo = prompt(`Informe o motivo para reabrir a unidade "${uNome}" para correção (a versão publicada atual v${u.versao_publicada || 1} permanecerá preservada no histórico):`);
+  const motivo = prompt(`Informe o motivo para reabrir a unidade "${uNome}" para correção:`);
   if (motivo === null) return;
   try {
     const res = await divgpService.reabrirUnidadeParaCorrecao(targetId, selectedMes.value, selectedAno.value, motivo.trim() || undefined);
@@ -1633,32 +1496,6 @@ const reabrirUnidadePublicada = async (u: DivgpUnidadeStatusItem) => {
     await fetchAllData();
   } catch (err: any) {
     alert('Erro ao reabrir unidade: ' + (err.response?.data?.detail || err.message));
-  }
-};
-
-const showVersoesUnidadeModal = ref(false);
-const versoesTargetUnidade = ref<DivgpUnidadeStatusItem | null>(null);
-const loadingVersoesUnidade = ref(false);
-const versoesUnidadeLista = ref<UnidadePublicacaoVersaoItem[]>([]);
-const selectedVersaoSnapshot = ref<UnidadePublicacaoVersaoItem | null>(null);
-
-const openVersoesUnidadeModal = async (u: DivgpUnidadeStatusItem) => {
-  const targetId = u.uorg_id || u.unidade_id;
-  versoesTargetUnidade.value = u;
-  versoesUnidadeLista.value = [];
-  selectedVersaoSnapshot.value = null;
-  showVersoesUnidadeModal.value = true;
-  loadingVersoesUnidade.value = true;
-  try {
-    const lista = await divgpService.getVersoesPublicadasUnidade(targetId, selectedMes.value, selectedAno.value);
-    versoesUnidadeLista.value = lista;
-    if (lista.length > 0) {
-      selectedVersaoSnapshot.value = lista[0];
-    }
-  } catch (err) {
-    console.error('Erro ao buscar versões publicadas da unidade:', err);
-  } finally {
-    loadingVersoesUnidade.value = false;
   }
 };
 

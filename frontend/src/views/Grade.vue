@@ -11,58 +11,59 @@
     >
       <div 
         v-if="toastMessage" 
-        class="fixed top-5 right-5 z-50 flex items-center gap-3 bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-xl font-medium text-sm border border-emerald-500"
+        class="fixed top-5 right-5 z-50 flex items-center gap-3 text-white px-4 py-3 rounded-xl shadow-xl font-medium text-sm border max-w-xl"
+        :class="toastType === 'warning' ? 'bg-amber-600 border-amber-500' : 'bg-emerald-600 border-emerald-500'"
       >
-        <span class="text-base">✅</span>
+        <span class="text-base shrink-0">{{ toastType === 'warning' ? '⚠️' : '✅' }}</span>
         <span>{{ toastMessage }}</span>
-        <button type="button" @click="toastMessage = ''" class="ml-2 hover:opacity-80 text-white font-bold p-1 cursor-pointer">
+        <button type="button" @click="toastMessage = ''" class="ml-2 hover:opacity-80 text-white font-bold p-1 cursor-pointer shrink-0">
           &times;
         </button>
       </div>
     </transition>
 
     <!-- Top Header -->
-    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-5 rounded-xl shadow-sm border border-gray-200">
-      <div>
-        <div class="flex items-center gap-3">
-          <div class="p-2.5 bg-paper-primary/10 text-paper-primary rounded-xl">
-            <CalendarDaysIcon class="h-7 w-7" />
+    <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-white px-4 py-3.5 rounded-xl shadow-sm border border-gray-200">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2.5">
+          <div class="p-2 bg-paper-primary/10 text-paper-primary rounded-lg shrink-0">
+            <CalendarDaysIcon class="h-5 w-5" />
           </div>
-          <div>
-            <div class="flex items-center gap-2">
-              <h2 class="text-2xl font-bold text-paper-sidebar tracking-tight">Gerenciamento de Escala</h2>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-nowrap">
+              <h2 class="text-base sm:text-lg font-bold text-paper-sidebar tracking-tight whitespace-nowrap">Gerenciamento de Escala</h2>
               <span 
                 v-if="userScope"
-                class="px-2.5 py-0.5 rounded-full text-xs font-bold border inline-flex items-center gap-1 shadow-2xs"
+                class="px-2 py-0.5 rounded-full text-[10.5px] font-bold border inline-flex items-center gap-1 shadow-2xs whitespace-nowrap shrink-0"
                 :class="{
-                  'bg-purple-100 text-purple-900 border-purple-300': authStore.isAdmin,
-                  'bg-emerald-100 text-emerald-900 border-emerald-300': !authStore.isAdmin && userScope.nivel === 'DIVGP_ADMIN',
-                  'bg-blue-100 text-blue-900 border-blue-300': !authStore.isAdmin && (userScope.nivel === 'UORG' || userScope.nivel === 'UNIDADE' || userScope.nivel === 'SETOR'),
-                  'bg-amber-100 text-amber-900 border-amber-300': !authStore.isAdmin && userScope.nivel === 'POSTO',
-                  'bg-gray-100 text-gray-700 border-gray-300': !authStore.isAdmin && userScope.nivel === 'COLABORADOR'
+                  'bg-purple-100 text-purple-900 border-purple-300': authStore.isSystemAdmin,
+                  'bg-emerald-100 text-emerald-900 border-emerald-300': !authStore.isSystemAdmin && (authStore.isDivgp || userScope.nivel === 'DIVGP_ADMIN'),
+                  'bg-blue-100 text-blue-900 border-blue-300': !authStore.isSystemAdmin && !authStore.isDivgp && (userScope.nivel === 'UORG' || userScope.nivel === 'UNIDADE' || userScope.nivel === 'SETOR'),
+                  'bg-amber-100 text-amber-900 border-amber-300': !authStore.isSystemAdmin && !authStore.isDivgp && userScope.nivel === 'POSTO',
+                  'bg-gray-100 text-gray-700 border-gray-300': !authStore.isSystemAdmin && !authStore.isDivgp && userScope.nivel === 'COLABORADOR'
                 }"
                 :title="userScope.descricao_escopo"
               >
-                <span v-if="authStore.isAdmin">🛡️ Administrador do Sistema</span>
-                <span v-else-if="userScope.nivel === 'DIVGP_ADMIN'">🏢 Gerente da DIVGP</span>
-                <span v-else-if="userScope.nivel === 'UORG' || userScope.nivel === 'UNIDADE' || userScope.nivel === 'SETOR'">🏛️ Gerente da Unidade</span>
+                <span v-if="authStore.isSystemAdmin">🛡️ Administrador do Sistema</span>
+                <span v-else-if="authStore.isDivgp || userScope.nivel === 'DIVGP_ADMIN'">🏢 Gerente da DIVGP</span>
+                <span v-else-if="userScope.nivel === 'UORG' || userScope.nivel === 'UNIDADE' || userScope.nivel === 'SETOR'">🏛️ Chefe de Unidade</span>
                 <span v-else-if="userScope.nivel === 'POSTO'">📋 Supervisor de Posto</span>
-                <span v-else>👤 Usuário Externo / Colaborador</span>
+                <span v-else>👤 Colaborador</span>
               </span>
             </div>
-            <p class="text-xs sm:text-sm text-paper-text">Hospital das Clínicas / UFPE · Escala Mensal dos Colaboradores</p>
+            <p class="text-[11px] text-paper-text truncate">Hospital das Clínicas / UFPE · Escala Mensal dos Colaboradores</p>
           </div>
         </div>
       </div>
 
       <!-- Action & Month/Year selector -->
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2">
         <!-- Month and Year Selection -->
-        <div class="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg p-1">
+        <div class="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-lg p-1">
           <select 
             v-model="selectedMes" 
             @change="fetchData" 
-            class="bg-white border-0 text-sm font-semibold text-paper-sidebar rounded px-2.5 py-1.5 focus:ring-1 focus:ring-paper-primary shadow-xs cursor-pointer"
+            class="bg-white border-0 text-xs font-semibold text-paper-sidebar rounded px-2 py-1 focus:ring-1 focus:ring-paper-primary shadow-xs cursor-pointer"
           >
             <option v-for="(nome, idx) in mesesNomes" :key="idx + 1" :value="idx + 1">
               {{ nome }}
@@ -72,7 +73,7 @@
           <select 
             v-model="selectedAno" 
             @change="fetchData" 
-            class="bg-white border-0 text-sm font-semibold text-paper-sidebar rounded px-2.5 py-1.5 focus:ring-1 focus:ring-paper-primary shadow-xs cursor-pointer"
+            class="bg-white border-0 text-xs font-semibold text-paper-sidebar rounded px-2 py-1 focus:ring-1 focus:ring-paper-primary shadow-xs cursor-pointer"
           >
             <option v-for="ano in anosDisponiveis" :key="ano" :value="ano">
               {{ ano }}
@@ -81,57 +82,49 @@
         </div>
 
         <!-- Seletor de Modo de Visualização (Tabela / Calendário) -->
-        <div class="inline-flex rounded-xl bg-gray-100 p-1 border border-gray-300 shadow-xs">
+        <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-300 shadow-xs">
           <button 
             type="button" 
             @click="viewMode = 'tabela'"
-            class="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer"
+            class="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-md transition-all cursor-pointer whitespace-nowrap"
             :class="viewMode === 'tabela' 
               ? 'bg-white text-paper-primary shadow-xs border border-gray-200' 
               : 'text-gray-600 hover:text-gray-950 hover:bg-gray-200/50'"
             title="Exibir no formato tradicional de grade matricial mensal"
           >
-            <TableCellsIcon class="h-4 w-4 text-paper-primary" />
-            <span>Visão Tabela</span>
+            <TableCellsIcon class="h-3.5 w-3.5 text-paper-primary" />
+            <span>Tabela</span>
           </button>
 
           <button 
             type="button" 
             @click="viewMode = 'calendario'"
-            class="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer"
+            class="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-md transition-all cursor-pointer whitespace-nowrap"
             :class="viewMode === 'calendario' 
               ? 'bg-white text-paper-primary shadow-xs border border-gray-200' 
               : 'text-gray-600 hover:text-gray-950 hover:bg-gray-200/50'"
             title="Exibir no formato de calendário mensal com profissionais alocados por dia"
           >
-            <CalendarIcon class="h-4 w-4 text-paper-primary" />
-            <span>Visão Calendário</span>
+            <CalendarIcon class="h-3.5 w-3.5 text-paper-primary" />
+            <span>Calendário</span>
           </button>
         </div>
 
         <!-- Action Buttons -->
-        <button 
-          @click="openCentralFeriasModal()" 
-          class="inline-flex items-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all shadow-xs cursor-pointer"
-          title="Fonte Única de Férias: consulta, gerenciamento DIVGP, importação controlada e sincronização automática com as escalas"
-        >
-          <SunIcon class="h-4 w-4 text-amber-600" />
-          <span>{{ authStore.isAdmin ? 'Central de Férias (DIVGP)' : 'Fonte Única de Férias' }}</span>
-        </button>
-
+        90
         <button 
           @click="openCopiarModal" 
-          class="inline-flex items-center gap-2 bg-white hover:bg-gray-50 text-paper-sidebar border border-gray-300 px-3.5 py-2 rounded-lg text-sm font-medium transition-all shadow-xs hover:border-gray-400 cursor-pointer"
+          class="inline-flex items-center gap-1.5 bg-white hover:bg-gray-50 text-paper-sidebar border border-gray-300 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all shadow-xs hover:border-gray-400 cursor-pointer whitespace-nowrap"
         >
-          <DocumentDuplicateIcon class="h-4 w-4 text-paper-primary" />
+          <DocumentDuplicateIcon class="h-3.5 w-3.5 text-paper-primary" />
           <span>Copiar Escala</span>
         </button>
 
         <button 
           @click="openCriarModal" 
-          class="inline-flex items-center gap-2 bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2 rounded-lg text-sm font-medium transition-all shadow-sm active:scale-98 cursor-pointer"
+          class="inline-flex items-center gap-1.5 bg-paper-primary hover:bg-paper-primary-hover text-white px-3 py-1.5 rounded-lg text-xs font-medium transition-all shadow-sm active:scale-98 cursor-pointer whitespace-nowrap"
         >
-          <PlusIcon class="h-4 w-4" />
+          <PlusIcon class="h-3.5 w-3.5" />
           <span>Nova Escala</span>
         </button>
       </div>
@@ -161,7 +154,7 @@
       >
         <div class="flex items-center justify-between">
           <div>
-            <p class="text-xs font-semibold text-paper-text uppercase tracking-wider">Férias (Fonte Única)</p>
+            <p class="text-xs font-semibold text-paper-text uppercase tracking-wider">Férias</p>
             <p class="text-3xl font-extrabold text-amber-700 mt-1">{{ indicators.total_ferias }}</p>
             <p class="text-xs text-gray-500 mt-1">Refletidas automaticamente na escala</p>
           </div>
@@ -185,22 +178,24 @@
         </div>
       </div>
 
-      <!-- Inconsistências de Carga Horária -->
+      <!-- Inconsistências / Alerta de Carga Horária -->
       <div 
         class="bg-white p-5 rounded-xl shadow-sm border transition-all"
-        :class="(indicators.total_inconsistencias || 0) > 0 ? 'border-rose-300 bg-rose-50/30 hover:border-rose-400' : 'border-gray-200 hover:border-emerald-300'"
+        :class="(indicators.total_inconsistencias || 0) > 0 ? (isPostoScopedManager ? 'border-amber-300 bg-amber-50/40 hover:border-amber-400' : 'border-rose-300 bg-rose-50/30 hover:border-rose-400') : 'border-gray-200 hover:border-emerald-300'"
       >
         <div class="flex items-center justify-between">
           <div>
-            <p class="text-xs font-semibold text-paper-text uppercase tracking-wider">Inconsistências (CH)</p>
-            <p class="text-3xl font-extrabold mt-1" :class="(indicators.total_inconsistencias || 0) > 0 ? 'text-rose-700' : 'text-emerald-700'">
+            <p class="text-xs font-semibold text-paper-text uppercase tracking-wider">
+              {{ isPostoScopedManager ? 'Alerta: Divergência de CH' : 'Inconsistências (CH)' }}
+            </p>
+            <p class="text-3xl font-extrabold mt-1" :class="(indicators.total_inconsistencias || 0) > 0 ? (isPostoScopedManager ? 'text-amber-700' : 'text-rose-700') : 'text-emerald-700'">
               {{ indicators.total_inconsistencias || 0 }}
             </p>
             <p class="text-xs text-gray-500 mt-1">
-              {{ (indicators.total_inconsistencias || 0) > 0 ? 'Divergência planejada x contratual' : 'Escalas compatíveis com contrato' }}
+              {{ (indicators.total_inconsistencias || 0) > 0 ? (isPostoScopedManager ? 'Divergência de carga horária (informativo no posto)' : 'Divergência calculada × informada') : 'Escalas compatíveis com a carga informada' }}
             </p>
           </div>
-          <div class="p-3 rounded-xl" :class="(indicators.total_inconsistencias || 0) > 0 ? 'bg-rose-100 text-rose-600' : 'bg-emerald-50 text-emerald-600'">
+          <div class="p-3 rounded-xl" :class="(indicators.total_inconsistencias || 0) > 0 ? (isPostoScopedManager ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-600') : 'bg-emerald-50 text-emerald-600'">
             <CheckCircleIcon class="h-6 w-6" />
           </div>
         </div>
@@ -214,9 +209,10 @@
         <div class="flex items-center justify-between">
           <label class="block text-xs font-semibold text-paper-text uppercase flex items-center gap-1">
             <span>Órgão / Unidade</span>
-            <span v-if="!authStore.isAdmin" class="text-[10px] text-gray-400 font-normal">(Permitidas)</span>
+            <span v-if="!authStore.isAdmin && isSingleUnitScopedManager" class="text-[10px] text-emerald-700 font-semibold">(Sua Unidade)</span>
+            <span v-else-if="!authStore.isAdmin" class="text-[10px] text-gray-400 font-normal">(Permitidas)</span>
           </label>
-          <label v-if="selectedUnidadeId" class="inline-flex items-center gap-1 text-[11px] font-semibold text-paper-primary cursor-pointer hover:underline select-none">
+          <label v-if="selectedUnidadeId && (authStore.isAdmin || unidadesDisponiveis.length > 1)" class="inline-flex items-center gap-1 text-[11px] font-semibold text-paper-primary cursor-pointer hover:underline select-none">
             <input 
               type="checkbox" 
               v-model="incluirSubordinadas" 
@@ -229,9 +225,10 @@
         <select 
           v-model="selectedUnidadeId" 
           @change="onUnidadeChange" 
-          class="form-control text-sm w-full font-medium"
+          :disabled="isSingleUnitScopedManager"
+          class="form-control text-sm w-full font-medium disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed"
         >
-          <option :value="undefined">Todas as Unidades Autorizadas</option>
+          <option v-if="authStore.isAdmin || unidadesDisponiveis.length > 1" :value="undefined">Todas as Unidades Autorizadas</option>
           <option v-for="u in unidadesFormatadasHierarquia" :key="u.id" :value="u.id">
             {{ u.display_nome }}
           </option>
@@ -255,14 +252,21 @@
 
       <!-- Posto de Serviço Filter -->
       <div class="space-y-1 w-full sm:w-48 notranslate" translate="no">
-        <label class="block text-xs font-semibold text-paper-text uppercase notranslate" translate="no">Posto de Serviço</label>
+        <label class="block text-xs font-semibold text-paper-text uppercase notranslate flex items-center gap-1" translate="no">
+          <span>Posto de Serviço</span>
+          <span v-if="isSinglePostoScopedManager" class="text-[10px] text-emerald-700 font-semibold">(Seu Posto)</span>
+          <span v-else-if="isPostoScopedManager" class="text-[10px] text-amber-700 font-semibold">(Seus Postos)</span>
+        </label>
         <select 
           v-model="selectedPostoId" 
           @change="onPostoChange" 
-          class="form-control text-sm w-full font-medium notranslate"
+          :disabled="isSinglePostoScopedManager"
+          class="form-control text-sm w-full font-medium notranslate disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed"
           translate="no"
         >
-          <option :value="undefined">Todos os Postos</option>
+          <option v-if="!isSinglePostoScopedManager" :value="undefined">
+            {{ isPostoScopedManager ? 'Todos os Meus Postos' : 'Todos os Postos' }}
+          </option>
           <option v-for="p in postosFiltrados" :key="p.id" :value="p.id">
             {{ p.nome }}
           </option>
@@ -273,7 +277,7 @@
       <div class="space-y-1 w-full sm:w-64">
         <label class="block text-xs font-semibold text-paper-text uppercase flex items-center justify-between">
           <span>Status da Escala</span>
-          <span class="text-[10px] text-emerald-700 font-bold">Fluxo (8 Etapas)</span>
+         
         </label>
         <select 
           v-model="selectedStatus" 
@@ -330,14 +334,13 @@
             {{ matrixData.length }} colaborador(es)
           </span>
 
-          <!-- Identificação da Unidade Publicada e Versão Atual -->
+          <!-- Identificação da Unidade Publicada -->
           <span 
-            v-if="selectedUnidadeId && ultimaVersaoPublicadaUnidade" 
+            v-if="selectedUnidadeId && hasGradesPublicadasNaUnidade" 
             class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-400 text-emerald-950 shadow-xs"
-            :title="`Unidade publicada em ${formatDateTimeBR(ultimaVersaoPublicadaUnidade.data_publicacao)} por ${ultimaVersaoPublicadaUnidade.publicado_por}`"
+            title="Unidade com escalas publicadas para consulta"
           >
-            <span>🟢 {{ ultimaVersaoPublicadaUnidade.is_republicacao ? `Unidade Republicada (v${ultimaVersaoPublicadaUnidade.versao})` : `Unidade Publicada (v${ultimaVersaoPublicadaUnidade.versao})` }}</span>
-            <span class="text-[10.5px] font-mono opacity-85">· {{ formatDateTimeBR(ultimaVersaoPublicadaUnidade.data_publicacao) }}</span>
+            <span>🟢 Unidade Publicada</span>
           </span>
 
           <!-- Chips com os Filtros Selecionados Atualmente -->
@@ -376,7 +379,7 @@
               @click="toggleSort('escala')" 
               class="text-xs px-2.5 py-1 rounded-md font-medium transition-all flex items-center gap-1 cursor-pointer border"
               :class="sortColumn === 'escala' ? 'bg-amber-400 text-gray-900 border-amber-300 shadow-xs font-semibold' : 'bg-white/10 hover:bg-white/20 text-white border-white/20'"
-              title="Ordenar pela Escala de trabalho do cadastro do funcionário"
+              title="Ordenar pela Escala de trabalho do cadastro do colaborador"
             >
               <span>⏱️ Escala</span>
               <span class="font-mono text-[11px]">{{ sortColumn === 'escala' ? (sortDirection === 'asc' ? '▲' : '▼') : '↕' }}</span>
@@ -399,20 +402,9 @@
           </div>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
-          <!-- Botão Painel de Conferência da Unidade (5.3) -->
+          <!-- Ação em lote 1: Enviar para Revisão da Chefia da Unidade (apenas quando a unidade possui Postos de Serviço e o usuário não é a Chefia da Unidade) -->
           <button 
-            v-if="selectedUnidadeId"
-            @click="openPainelConferenciaUnidade" 
-            class="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-gray-950 rounded-lg text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-            title="Abrir Painel de Conferência da Unidade antes do envio da escala para a chefia da unidade ou DIVGP"
-          >
-            <CheckCircleIcon class="h-4 w-4 text-gray-900" />
-            <span>Painel de Conferência</span>
-          </button>
-
-          <!-- Ação em lote 1: Enviar para Revisão da Chefia da Unidade (Supervisor do Posto ou Admin) -->
-          <button 
-            v-if="selectedUnidadeId && (!isTopLevelForSelectedUnit || authStore.isAdmin)"
+            v-if="precisaEnviarParaRevisao"
             @click="enviarLoteSuperior" 
             class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
             title="Controle de envio por lote ao Chefe da Unidade (Status: Aguardando revisão)."
@@ -421,26 +413,26 @@
             <span>Enviar Lote p/ Revisão</span>
           </button>
 
-          <!-- Ação em lote 2: Encaminhar Lote à DIVGP (Chefia da Unidade ou Admin) -->
+          <!-- Ação em lote 2: Encaminhar Lote à DIVGP (Chefia da Unidade ou Admin — obedece aos filtros ativos) -->
           <button 
-            v-if="selectedUnidadeId && (isTopLevelForSelectedUnit || authStore.isAdmin)"
+            v-if="matrixData.length > 0 && ((selectedUnidadeId && isTopLevelForSelectedUnit) || authStore.isAdmin)"
             @click="enviarLoteDivgpUnidade" 
             class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-            title="Encaminhar lote revisado à DIVGP (Status: Aguardando DIVGP)."
+            title="Encaminhar à DIVGP o lote filtrado na consulta atual (Status: Aguardando DIVGP)."
           >
             <ArrowUpCircleIcon class="h-4 w-4" />
             <span>Encaminhar Lote à DIVGP</span>
           </button>
 
-          <!-- Ação em lote 3: Publicar / Republicar Unidade Individualmente (DIVGP / Admin) -->
+          <!-- Ação em lote 3: Publicar Lote (DIVGP / Admin — obedece aos filtros ativos) -->
           <button 
-            v-if="selectedUnidadeId && authStore.isAdmin"
+            v-if="matrixData.length > 0 && authStore.isAdmin"
             @click="publishAllUnidade" 
             class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-            :title="ultimaVersaoPublicadaUnidade ? `Republicar unidade após correção (gera Versão v${ultimaVersaoPublicadaUnidade.versao + 1} preservando a v${ultimaVersaoPublicadaUnidade.versao} no histórico)` : 'Publicar esta unidade individualmente para consulta (Status: Publicada).'"
+            title="Publicar para consulta o lote filtrado na tela atual (Status: Publicada)."
           >
             <MegaphoneIcon class="h-4 w-4" />
-            <span>{{ ultimaVersaoPublicadaUnidade ? `Republicar Unidade (v${ultimaVersaoPublicadaUnidade.versao + 1})` : 'Publicar Unidade (DIVGP)' }}</span>
+            <span>Publicar Lote (DIVGP)</span>
           </button>
 
           <!-- Botão Reabrir Unidade para Correção (DIVGP / Admin) -->
@@ -448,21 +440,10 @@
             v-if="selectedUnidadeId && authStore.isAdmin && hasGradesPublicadasNaUnidade"
             @click="reabrirUnidadeAtualParaCorrecao" 
             class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-gray-950 rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-            title="Reabrir as escalas publicadas desta unidade para correção e posterior republicação (preservando a versão anterior no histórico)"
+            title="Reabrir as escalas publicadas desta unidade para correção"
           >
             <LockOpenIcon class="h-4 w-4" />
             <span>Reabrir Unidade p/ Correção</span>
-          </button>
-
-          <!-- Botão Histórico de Versões Publicadas da Unidade -->
-          <button 
-            v-if="selectedUnidadeId && (versoesPublicadasUnidade.length > 0 || hasGradesPublicadasNaUnidade)"
-            @click="openVersoesPublicadasModal" 
-            class="px-2.5 py-1.5 bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-100 border border-emerald-400/40 rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-            title="Ver histórico das versões publicadas desta unidade e consultar versões anteriores preservadas"
-          >
-            <CheckCircleIcon class="h-4 w-4 text-emerald-300" />
-            <span>Versões Publicadas{{ ultimaVersaoPublicadaUnidade ? ` (v${ultimaVersaoPublicadaUnidade.versao})` : '' }}</span>
           </button>
 
           <!-- Botão Histórico de Movimentações do Lote da Unidade -->
@@ -538,12 +519,22 @@
                 </div>
               </th>
               <th 
-                @click="toggleSort('horas')"
-                class="px-2.5 py-3 text-center border-b border-r border-gray-200 min-w-[105px] max-w-[115px] cursor-pointer hover:bg-gray-200/80 transition-colors"
-                title="Clique para ordenar por Carga Horária Escalada"
+                @click="toggleSort('ch_informada')"
+                class="px-2 py-3 text-center border-b border-r border-gray-200 min-w-[92px] max-w-[105px] cursor-pointer hover:bg-gray-200/80 transition-colors"
+                title="Carga Horária mensal informada no cadastro da escala (Clique para ordenar)"
               >
-                <div class="flex items-center justify-center gap-1">
+                <div class="flex items-center justify-center gap-1 leading-tight">
                   <span>Carga Horária</span>
+                  <span class="text-xs font-mono text-gray-500">{{ sortColumn === 'ch_informada' ? (sortDirection === 'asc' ? '▲' : '▼') : '↕' }}</span>
+                </div>
+              </th>
+              <th 
+                @click="toggleSort('horas')"
+                class="px-2 py-3 text-center border-b border-r border-gray-200 min-w-[100px] max-w-[115px] cursor-pointer hover:bg-gray-200/80 transition-colors"
+                title="Soma das horas informadas nos dias da escala (Clique para ordenar)"
+              >
+                <div class="flex items-center justify-center gap-1 leading-tight">
+                  <span>Carga Horária Calculada</span>
                   <span class="text-xs font-mono text-gray-500">{{ sortColumn === 'horas' ? (sortDirection === 'asc' ? '▲' : '▼') : '↕' }}</span>
                 </div>
               </th>
@@ -557,7 +548,7 @@
           <tbody class="divide-y divide-gray-100">
             <!-- Loading State -->
             <tr v-if="loading">
-              <td :colspan="totalDiasMes + 4" class="px-4 py-12 text-center text-gray-500">
+              <td :colspan="totalDiasMes + 5" class="px-4 py-12 text-center text-gray-500">
                 <div class="flex flex-col items-center justify-center gap-2">
                   <div class="w-8 h-8 border-4 border-paper-primary border-t-transparent rounded-full animate-spin"></div>
                   <span>Carregando dados da escala...</span>
@@ -567,7 +558,7 @@
 
             <!-- Empty State -->
             <tr v-else-if="sortedMatrixData.length === 0">
-              <td :colspan="totalDiasMes + 4" class="px-4 py-12 text-center text-gray-500">
+              <td :colspan="totalDiasMes + 5" class="px-4 py-12 text-center text-gray-500">
                 <p class="font-medium text-gray-700">Nenhum colaborador encontrado para os filtros selecionados.</p>
                 <p class="text-xs text-gray-400 mt-1">Tente ajustar a unidade, a categoria ou o termo de busca.</p>
               </td>
@@ -687,60 +678,30 @@
                 <span v-else class="text-gray-300 font-light select-none">-</span>
               </td>
 
-              <!-- Carga Horária Column -->
+              <!-- Carga Horária (Informada no Cadastro) Column -->
+              <td 
+                class="px-2 py-2 text-center border-r border-gray-200 whitespace-nowrap select-none transition-colors"
+                :class="selectedDiaHighlight && hasPlantaoNoDia(row, selectedDiaHighlight) ? 'bg-amber-100/50' : 'bg-white/60'"
+                :title="row.carga_horaria_informada !== null && row.carga_horaria_informada !== undefined ? `Carga horária mensal informada no cadastro da escala: ${row.carga_horaria_informada}h` : 'Carga horária mensal ainda não informada no cadastro da escala'"
+              >
+                <span
+                  v-if="row.carga_horaria_informada !== null && row.carga_horaria_informada !== undefined"
+                  class="text-[11px] font-extrabold font-mono text-paper-sidebar"
+                >
+                  {{ row.carga_horaria_informada }}h
+                </span>
+                <span v-else class="text-[11px] text-gray-400 font-mono">—</span>
+              </td>
+
+              <!-- Carga Horária Calculada (Soma dos dias informados) Column -->
               <td 
                 class="px-2 py-2 text-center border-r border-gray-200 whitespace-nowrap select-none transition-colors"
                 :class="selectedDiaHighlight && hasPlantaoNoDia(row, selectedDiaHighlight) ? 'bg-amber-100/50' : 'bg-gray-50/40'"
+                :title="`Soma das horas informadas nos dias da escala: ${row.total_horas_escaladas || 0}h`"
               >
-                <div class="flex flex-col items-center justify-center gap-0.5">
-                  <span 
-                    class="text-[11px] font-extrabold font-mono tracking-tight"
-                    :class="{
-                      'text-rose-700 font-black': row.ultrapassou_carga_horaria,
-                      'text-emerald-700': !row.ultrapassou_carga_horaria && row.total_horas_escaladas === row.carga_horaria_mensal_teto,
-                      'text-paper-sidebar': !row.ultrapassou_carga_horaria && row.total_horas_escaladas !== row.carga_horaria_mensal_teto
-                    }"
-                  >
-                    {{ row.total_horas_escaladas || 0 }}h / {{ row.carga_horaria_mensal_teto || 0 }}h
-                  </span>
-
-                  <!-- Status Tag -->
-                  <span 
-                    v-if="row.ultrapassou_carga_horaria" 
-                    class="text-[9px] px-1.5 py-0.2 rounded-full font-black bg-rose-100 text-rose-700 border border-rose-300 cursor-help"
-                    :title="row.detalhamento_carga_horaria || ('Divergência: Excedeu ' + row.horas_excedentes + 'h da carga horária contratual mensal!')"
-                  >
-                    ⚠️ +{{ row.horas_excedentes }}h
-                  </span>
-                  <span 
-                    v-else-if="row.total_horas_escaladas !== undefined && (!row.incompleta_carga_horaria || row.total_horas_escaladas === row.carga_horaria_mensal_teto) && row.total_horas_escaladas > 0" 
-                    class="text-[9px] px-1.5 py-0.2 rounded-full font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-help"
-                    :title="row.detalhamento_carga_horaria || 'Carga horária planejada compatível com a carga horária contratual'"
-                  >
-                    ✓ Completa
-                  </span>
-                  <span 
-                    v-else-if="row.grade_id && row.incompleta_carga_horaria" 
-                    class="text-[9px] px-1.5 py-0.2 rounded-full font-bold border cursor-help"
-                    :class="row.tem_justificativa ? 'bg-blue-50 text-blue-700 border-blue-300' : 'bg-amber-100 text-amber-800 border-amber-300'"
-                    :title="row.detalhamento_carga_horaria || (row.tem_justificativa ? `Divergência justificada (${row.observacao})` : 'Inconsistência: Carga horária abaixo da contratual sem justificativa!')"
-                  >
-                    {{ row.tem_justificativa ? `ℹ️ -${row.saldo_horas}h (Justif.)` : `⚠️ Faltam ${row.saldo_horas}h` }}
-                  </span>
-                  <span 
-                    v-else 
-                    class="text-[9px] text-gray-500 font-medium"
-                  >
-                    {{ (row.saldo_horas && row.saldo_horas > 0) ? ('Faltam ' + row.saldo_horas + 'h') : '0h' }}
-                  </span>
-                  <span 
-                    v-if="row.grade_id && row.escala_incompleta_dias" 
-                    class="text-[8.5px] px-1 py-0.1 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold cursor-help"
-                    :title="`Escala incompleta: ${row.dias_preenchidos_count || 0}/${row.total_dias_mes || totalDiasMes} dias com lançamento (${row.dias_sem_lancamento_count || 0} dia(s) em branco)`"
-                  >
-                    📅 {{ row.dias_preenchidos_count || 0 }}/{{ row.total_dias_mes || totalDiasMes }}d
-                  </span>
-                </div>
+                <span class="text-[11px] font-extrabold font-mono tracking-tight text-paper-sidebar">
+                  {{ row.total_horas_escaladas || 0 }}h
+                </span>
               </td>
 
               <!-- Status da Escala Column (Após Carga Horária) -->
@@ -795,9 +756,9 @@
 
               <!-- Actions column -->
               <td class="px-2 py-2 text-center border-gray-200 space-x-1 whitespace-nowrap">
-                <!-- Etapa 1 -> 2: Supervisor envia à chefia da unidade (Aguardando revisão) -->
+                <!-- Etapa 1 -> 2: Supervisor envia à chefia da unidade (Aguardando revisão — oculto quando unidade não tem Posto de Serviço ou usuário já é Chefe da Unidade) -->
                 <button 
-                  v-if="row.grade_id && ['Rascunho', 'Em_Elaboracao', 'Devolvida', 'Devolvida_Correcao'].includes(row.grade_status) && (!isTopLevelForSelectedUnit || authStore.isAdmin)" 
+                  v-if="row.grade_id && ['Rascunho', 'Em_Elaboracao', 'Devolvida', 'Devolvida_Correcao'].includes(row.grade_status) && precisaEnviarParaRevisao" 
                   @click="enviarSuperiorSingleGrade(row.grade_id)" 
                   class="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors inline-flex cursor-pointer"
                   title="Enviar para Revisão (Enviada à chefia da unidade — Status: Aguardando revisão)"
@@ -1414,7 +1375,8 @@
               <select 
                 v-model="criarForm.unidade_id" 
                 @change="onCriarUnidadeChange"
-                class="form-control"
+                :disabled="isSingleUnitScopedManager"
+                class="form-control disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed"
                 required
               >
                 <option v-for="u in unidadesDisponiveis" :key="u.id" :value="u.id">
@@ -1428,10 +1390,11 @@
               <select 
                 v-model="criarForm.posto_id" 
                 @change="onCriarPostoChange"
-                class="form-control"
+                :disabled="isSinglePostoScopedManager"
+                class="form-control disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed"
               >
-                <option :value="null">Geral (Todos)</option>
-                <option v-for="p in todosPostos.filter(x => (x.uorg_id === criarForm.unidade_id || x.unidade_id === criarForm.unidade_id) && postoIdsComFuncionarios.has(x.id)).sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' }))" :key="p.id" :value="p.id">
+                <option v-if="!isPostoScopedManager" :value="null">Geral (Todos)</option>
+                <option v-for="p in todosPostos.filter(x => (x.uorg_id === criarForm.unidade_id || x.unidade_id === criarForm.unidade_id) && (isPostoScopedManager ? (userScope?.posto_ids || []).includes(x.id) : postoIdsComFuncionarios.has(x.id))).sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' }))" :key="p.id" :value="p.id">
                   {{ p.nome }}
                 </option>
               </select>
@@ -1459,29 +1422,47 @@
             </div>
           </div>
 
-          <!-- Status da Escala (Comum aos dois modos) -->
-          <div class="form-group mb-0">
-            <label class="form-label flex items-center justify-between">
-              <span>Status da Escala (Fluxo de Aprovação)</span>
-              <span class="text-[10px] text-emerald-700 font-semibold">Controle de Etapas</span>
-            </label>
-            <select 
-              v-model="criarForm.status" 
-              :disabled="isGradeBloqueada"
-              class="form-control"
-            >
-              <option value="Rascunho">⚪ Em elaboração — Escala sendo preenchida pelo supervisor</option>
-              <option value="Enviada_Superior">🔵 Aguardando revisão — Enviada à chefia da unidade</option>
-              <option value="Em_Revisao">🟣 Em revisão — Chefia da unidade está revisando</option>
-              <option value="Aguardando_DIVGP">🔷 Aguardando DIVGP — Lote encaminhado à DIVGP</option>
-              <option value="Em_Analise_DIVGP">💠 Em análise DIVGP — DIVGP está analisando</option>
-              <option value="Devolvida">🟠 Devolvida para correção — Necessita ajuste</option>
-              <option value="Aprovada">🟡 Aprovada — Aprovada para publicação</option>
-              <option value="Publicada">🟢 Publicada — Escala disponibilizada para consulta</option>
-            </select>
-            <p class="text-[10px] text-gray-500 mt-1">
-              * Fluxo formalizado: <b class="text-gray-700">Em elaboração</b> → <b class="text-blue-700">Aguardando revisão</b> → <b class="text-purple-700">Em revisão</b> → <b class="text-indigo-700">Aguardando DIVGP</b> → <b class="text-cyan-700">Em análise DIVGP</b> → <b class="text-amber-700">Aprovada</b> → <b class="text-emerald-700">Publicada</b> (ou <b class="text-rose-700">Devolvida para correção</b>).
-            </p>
+          <!-- Status da Escala e Carga Horária Informada (Comum aos dois modos) -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+            <div class="form-group mb-0 md:col-span-2">
+              <label class="form-label flex items-center justify-between">
+                <span>Status da Escala (Fluxo de Aprovação)</span>
+                <span class="text-[10px] text-emerald-700 font-semibold">Controle de Etapas</span>
+              </label>
+              <select 
+                v-model="criarForm.status" 
+                :disabled="isGradeBloqueada"
+                class="form-control"
+              >
+                <option value="Rascunho">⚪ Em elaboração — Escala sendo preenchida pelo supervisor</option>
+                <option value="Enviada_Superior">🔵 Aguardando revisão — Enviada à chefia da unidade</option>
+                <option value="Em_Revisao">🟣 Em revisão — Chefia da unidade está revisando</option>
+                <option value="Aguardando_DIVGP">🔷 Aguardando DIVGP — Lote encaminhado à DIVGP</option>
+                <option value="Em_Analise_DIVGP">💠 Em análise DIVGP — DIVGP está analisando</option>
+                <option value="Devolvida">🟠 Devolvida para correção — Necessita ajuste</option>
+                <option value="Aprovada">🟡 Aprovada — Aprovada para publicação</option>
+                <option value="Publicada">🟢 Publicada — Escala disponibilizada para consulta</option>
+              </select>
+              <p class="text-[10px] text-gray-500 mt-1">
+                * Fluxo formalizado: <b class="text-gray-700">Em elaboração</b> → <b class="text-blue-700">Aguardando revisão</b> → <b class="text-purple-700">Em revisão</b> → <b class="text-indigo-700">Aguardando DIVGP</b> → <b class="text-cyan-700">Em análise DIVGP</b> → <b class="text-amber-700">Aprovada</b> → <b class="text-emerald-700">Publicada</b> (ou <b class="text-rose-700">Devolvida para correção</b>).
+              </p>
+            </div>
+
+            <div class="form-group mb-0">
+              <label class="form-label">
+                Carga Horária (Mensal - h) <span class="text-red-500">*</span>
+              </label>
+              <input
+                v-model="criarForm.carga_horaria_informada"
+                type="number"
+                min="1"
+                step="0.5"
+                required
+                :disabled="isGradeBloqueada"
+                placeholder="Informe a carga horária mensal"
+                class="form-control font-mono font-semibold"
+              />
+            </div>
           </div>
 
           <!-- Multi-unit notice if collaborator is linked to 2+ units -->
@@ -1532,14 +1513,14 @@
               <span class="text-[11px] text-gray-500">Aplica o código da escala selecionado aos dias úteis</span>
             </div>
 
-            <!-- Holiday Notice in Modal -->
+            <!-- Holiday Notice in Modal (somente feriados oficiais, excluindo Ponto Facultativo) -->
             <div 
-              v-if="Object.keys(feriadosMesCriarMap).length > 0" 
+              v-if="Object.keys(feriadosOficiaisMesCriarMap).length > 0" 
               class="p-2.5 bg-rose-50/80 rounded-lg border border-rose-200/80 text-[11px] text-rose-800 flex items-center gap-2"
             >
-              <span class="font-bold">📅 Feriados em {{ mesesNomes[criarForm.mes - 1] }}:</span>
+              <span class="font-bold">📅 Feriados Oficiais em {{ mesesNomes[criarForm.mes - 1] }}:</span>
               <span>
-                {{ Object.entries(feriadosMesCriarMap).map(([d, nome]) => `Dia ${d} (${nome})`).join(' · ') }}
+                {{ Object.entries(feriadosOficiaisMesCriarMap).map(([d, nome]) => `Dia ${d} (${nome})`).join(' · ') }}
               </span>
             </div>
 
@@ -1610,7 +1591,7 @@
             :class="[
               computedHorasCriarModal.ultrapassou 
                 ? 'bg-rose-50 border-rose-300 text-rose-950 shadow-xs' 
-                : (computedHorasCriarModal.horasEscaladas === computedHorasCriarModal.tetoMensal 
+                : (computedHorasCriarModal.usandoCargaInformada && computedHorasCriarModal.horasEscaladas === computedHorasCriarModal.tetoMensal 
                     ? 'bg-emerald-50 border-emerald-300 text-emerald-950 shadow-2xs' 
                     : 'bg-blue-50/70 border-blue-200 text-blue-950')
             ]"
@@ -1619,15 +1600,18 @@
               <div>
                 <span class="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
                   <span v-if="computedHorasCriarModal.ultrapassou" class="text-rose-700">⚠️ Carga Horária Excedida</span>
-                  <span v-else-if="computedHorasCriarModal.horasEscaladas === computedHorasCriarModal.tetoMensal" class="text-emerald-700">🟢 Carga Horária 100% Preenchida</span>
-                  <span v-else class="text-blue-800">⚖️ Acompanhamento de Carga Horária (Tempo Real)</span>
+                  <span v-else-if="computedHorasCriarModal.usandoCargaInformada && computedHorasCriarModal.horasEscaladas === computedHorasCriarModal.tetoMensal" class="text-emerald-700">🟢 Carga Horária 100% Preenchida</span>
+                  <span v-else class="text-blue-800">⚖️ Acompanhamento de Carga Horária (Calculada × Informada)</span>
                 </span>
                 <div class="text-2xl font-extrabold font-mono mt-0.5 flex items-baseline gap-2">
-                  <span :class="computedHorasCriarModal.ultrapassou ? 'text-rose-700' : (computedHorasCriarModal.horasEscaladas === computedHorasCriarModal.tetoMensal ? 'text-emerald-700' : 'text-paper-sidebar')">
+                  <span :class="computedHorasCriarModal.ultrapassou ? 'text-rose-700' : (computedHorasCriarModal.usandoCargaInformada && computedHorasCriarModal.horasEscaladas === computedHorasCriarModal.tetoMensal ? 'text-emerald-700' : 'text-paper-sidebar')">
                     {{ computedHorasCriarModal.horasEscaladas }}h
                   </span>
-                  <span class="text-xs font-normal text-gray-500">
-                    / limite mensal de <b>{{ computedHorasCriarModal.tetoMensal }}h</b> (Cargo: {{ selectedFuncionarioObj?.cargo?.nome || 'Colaborador' }} - {{ computedHorasCriarModal.chSemanal }}h/sem)
+                  <span v-if="computedHorasCriarModal.usandoCargaInformada" class="text-xs font-normal text-gray-500">
+                    / carga horária informada de <b>{{ computedHorasCriarModal.tetoMensal }}h</b> (Cargo: {{ selectedFuncionarioObj?.cargo?.nome || 'Colaborador' }} - {{ computedHorasCriarModal.chSemanal }}h/sem)
+                  </span>
+                  <span v-else class="text-xs font-normal text-gray-500">
+                    calculadas nos dias · informe a <b>Carga Horária (Mensal - h)</b> acima para comparar
                   </span>
                 </div>
               </div>
@@ -1637,7 +1621,13 @@
                   Neste posto: <b>{{ computedHorasCriarModal.horasPostoAtual }}h</b> · Outros postos: <b>+{{ computedHorasCriarModal.horasOutrosPostos }}h</b>
                 </div>
                 <span 
-                  v-if="computedHorasCriarModal.ultrapassou" 
+                  v-if="!computedHorasCriarModal.usandoCargaInformada"
+                  class="text-xs font-semibold text-gray-600 bg-white/80 border border-gray-200 px-2.5 py-1 rounded-lg inline-block"
+                >
+                  Aguardando carga horária informada
+                </span>
+                <span 
+                  v-else-if="computedHorasCriarModal.ultrapassou" 
                   class="px-3 py-1 rounded-lg text-xs font-bold bg-rose-600 text-white shadow-xs inline-block animate-pulse"
                 >
                   Ultrapassou em +{{ computedHorasCriarModal.horasExcedentes }}h!
@@ -1663,14 +1653,14 @@
                 class="h-2.5 rounded-full transition-all duration-300"
                 :class="[
                   computedHorasCriarModal.ultrapassou ? 'bg-rose-600' : 
-                  (computedHorasCriarModal.horasEscaladas === computedHorasCriarModal.tetoMensal ? 'bg-emerald-600' : 'bg-blue-600')
+                  (computedHorasCriarModal.usandoCargaInformada && computedHorasCriarModal.horasEscaladas === computedHorasCriarModal.tetoMensal ? 'bg-emerald-600' : 'bg-blue-600')
                 ]"
                 :style="{ width: computedHorasCriarModal.porcentagemAlocada + '%' }"
               ></div>
             </div>
 
             <p v-if="computedHorasCriarModal.ultrapassou" class="text-xs text-rose-700 font-semibold mt-2.5 flex items-center gap-1.5">
-              <span>Aviso:</span> A escala excede a carga horária contratual mensal permitida. Reduza a quantidade de turnos para não ultrapassar ou habilite a autorização de horas adicionais.
+              <span>Aviso:</span> A carga horária calculada ({{ computedHorasCriarModal.horasEscaladas }}h) excede a carga horária informada ({{ computedHorasCriarModal.tetoMensal }}h).
             </p>
           </div>
 
@@ -1681,7 +1671,8 @@
                 <span class="font-bold text-sm text-gray-800">Alocação Diária (Dias 1 a {{ totalDiasMesCriar }})</span>
                 <span class="text-xs font-normal text-gray-500">Mês de {{ mesesNomes[criarForm.mes - 1] }} / {{ criarForm.ano }}</span>
               </label>
-              <span v-if="!isGradeBloqueada" class="text-xs text-paper-primary font-medium">Selecione ou altere o código em cada dia</span>
+              <span v-if="loadingPostoModal" class="text-xs text-paper-primary font-semibold animate-pulse">Carregando escala do posto...</span>
+              <span v-else-if="!isGradeBloqueada" class="text-xs text-paper-primary font-medium">Selecione ou altere o código em cada dia</span>
               <span v-else class="text-xs text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">Modo Leitura (Bloqueada)</span>
             </div>
 
@@ -1705,14 +1696,14 @@
                   <span v-if="d.is_ferias || isDiaFeriasColaborador(d.dia)" class="text-rose-600 font-extrabold">
                     FÉRIAS
                   </span>
-                  <span v-else :class="feriadosMesCriarMap[d.dia] ? 'text-rose-600 font-bold' : ''">
-                    {{ feriadosMesCriarMap[d.dia] ? 'FER' : getDiaSemanaSiglaMes(d.dia, criarForm.mes, criarForm.ano) }}
+                  <span v-else :class="feriadosOficiaisMesCriarSet.has(d.dia) ? 'text-rose-600 font-bold' : ''">
+                    {{ feriadosOficiaisMesCriarSet.has(d.dia) ? 'FER' : getDiaSemanaSiglaMes(d.dia, criarForm.mes, criarForm.ano) }}
                   </span>
                 </div>
                 <select 
                   v-model="d.legenda_sigla" 
-                  :disabled="isGradeBloqueada || d.is_ferias || isDiaFeriasColaborador(d.dia)"
-                  :title="(d.is_ferias || isDiaFeriasColaborador(d.dia)) ? 'Período de férias cadastrado para o colaborador (bloqueado para alteração)' : ''"
+                  :disabled="isGradeBloqueada || d.is_ferias || isDiaFeriasColaborador(d.dia) || isDomingoFeriasColaborador(d.dia)"
+                  :title="(d.is_ferias || isDiaFeriasColaborador(d.dia)) ? 'Período de férias cadastrado para o colaborador (bloqueado para alteração)' : (isDomingoFeriasColaborador(d.dia) ? 'Domingo durante período de férias (sem marcação de FE)' : '')"
                   :class="[
                     (d.is_ferias || isDiaFeriasColaborador(d.dia))
                       ? 'bg-rose-100/80 text-rose-800 border-rose-300 font-bold cursor-not-allowed opacity-90'
@@ -1729,6 +1720,12 @@
                       {{ e.sigla }}{{ e.descricao ? ' - ' + e.descricao : '' }}
                     </option>
                   </optgroup>
+                  <!-- Legendas / Turnos Gerais (ex: M, T, MT, D, N, etc.) -->
+                  <optgroup v-if="sortedLegendasModalDiaria.length > 0" label="Legendas / Turnos Gerais">
+                    <option v-for="l in sortedLegendasModalDiaria" :key="'leg-' + l.id" :value="l.sigla">
+                      {{ l.sigla }}{{ l.descricao ? ' - ' + l.descricao : '' }}
+                    </option>
+                  </optgroup>
                   <!-- Legendas de Folgas / Afastamentos -->
                   <optgroup label="Folgas e Afastamentos">
                     <option v-if="!sortedEscalas.some(e => (e.sigla || '').toUpperCase() === 'ABONO')" value="ABONO">ABONO - Abono (Carga Horária do Dia)</option>
@@ -1740,6 +1737,13 @@
                     <option value="LM">LM - Licença Médica</option>
                     <option value="LP">LP - Licença Prêmio</option>
                   </optgroup>
+                  <!-- Fallback caso a sigla gravada não conste nas listas acima -->
+                  <option
+                    v-if="d.legenda_sigla && !allModalSiglasDiariaMap.has(d.legenda_sigla.trim().toUpperCase())"
+                    :value="d.legenda_sigla"
+                  >
+                    {{ d.legenda_sigla }}
+                  </option>
                 </select>
                 <!-- Exibição de outros locais/postos alocados no mesmo dia -->
                 <div v-if="getOutrasAlocacoesDiaModal(d.dia).length > 0" class="mt-1 space-y-0.5">
@@ -1856,7 +1860,7 @@
               </div>
               <div>
                 <label class="form-label text-[11px] mb-1">Unidade Origem</label>
-                <select v-model="copiarForm.source_unidade_id" class="form-control text-xs py-1.5">
+                <select v-model="copiarForm.source_unidade_id" :disabled="isSingleUnitScopedManager" class="form-control text-xs py-1.5 disabled:bg-gray-100 disabled:text-gray-700">
                   <option v-for="u in unidadesDisponiveis" :key="u.id" :value="u.id">{{ u.nome }} {{ u.sigla ? `(${u.sigla})` : '' }}</option>
                 </select>
               </div>
@@ -1889,7 +1893,7 @@
               <div class="grid grid-cols-2 gap-2">
                 <div>
                   <label class="form-label text-[11px] mb-1">Unidade Alvo</label>
-                  <select v-model="copiarForm.target_unidade_id" class="form-control text-xs py-1.5">
+                  <select v-model="copiarForm.target_unidade_id" :disabled="isSingleUnitScopedManager" class="form-control text-xs py-1.5 disabled:bg-gray-100 disabled:text-gray-700">
                     <option v-for="u in unidadesDisponiveis" :key="u.id" :value="u.id">{{ u.nome }} {{ u.sigla ? `(${u.sigla})` : '' }}</option>
                   </select>
                 </div>
@@ -2169,11 +2173,11 @@
                 ]"
                 :title="isDiaFeriasColaborador(d) ? 'Dia de férias cadastrado (bloqueado)' : ''"
               >
-                <!-- Badge de Feriado se houver -->
+                <!-- Badge de Feriado Oficial se houver -->
                 <span 
-                  v-if="feriadosMesCriarMap[d]" 
+                  v-if="feriadosOficiaisMesCriarSet.has(d)" 
                   class="absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500"
-                  :title="`Feriado: ${feriadosMesCriarMap[d]}`"
+                  :title="`Feriado: ${feriadosOficiaisMesCriarMap[d]}`"
                 ></span>
 
                 <span class="text-base font-extrabold font-mono">{{ d }}</span>
@@ -2250,18 +2254,27 @@
             <div>
               <h3 class="font-bold text-base">
                 {{
-                  loteModalTipo === 'CONFERENCIA'
-                    ? 'Painel de Conferência da Unidade · Diagnóstico Pré-Envio'
-                    : (loteModalTipo === 'REVISAO'
-                        ? 'Painel de Conferência da Unidade · Enviar Lote para Revisão da Chefia'
-                        : (loteModalTipo === 'DIVGP'
-                            ? 'Painel de Conferência da Unidade · Encaminhar Lote à DIVGP'
-                            : 'Painel de Conferência da Unidade · Publicar Lote da Unidade'))
+                  loteModalTipo === 'REVISAO'
+                    ? 'Enviar Lote para Revisão da Chefia'
+                    : (loteModalTipo === 'DIVGP'
+                        ? 'Encaminhar Lote à DIVGP'
+                        : 'Publicar Lote da Unidade')
                 }}
               </h3>
               <p class="text-xs text-blue-200">
                 Unidade: <b>{{ getUnidadeNomeDisplay() }}</b> · Competência: <b>{{ mesesNomes[selectedMes - 1] }} / {{ selectedAno }}</b>
               </p>
+              <div v-if="activeFiltersList.length > 0" class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <span class="text-[10px] font-bold uppercase text-blue-200">Filtros aplicados:</span>
+                <span
+                  v-for="(f, fIdx) in activeFiltersList"
+                  :key="`lote-f-${fIdx}`"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-white/15 text-white border border-white/20"
+                >
+                  <span class="text-blue-200 text-[9.5px] font-bold uppercase">{{ f.label }}:</span>
+                  <span class="font-semibold text-amber-300">{{ f.value }}</span>
+                </span>
+              </div>
             </div>
           </div>
           <button @click="showLoteModal = false" class="text-gray-300 hover:text-white p-1 rounded-lg hover:bg-white/10 cursor-pointer">
@@ -2273,7 +2286,7 @@
         <div class="p-6 space-y-5 max-h-[78vh] overflow-y-auto">
           <div v-if="loadingResumoLote" class="py-12 text-center text-gray-500">
             <div class="w-8 h-8 border-4 border-paper-primary border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
-            <span>Consolidando o Painel de Conferência da Unidade e validando inconsistências...</span>
+            <span>Consolidando resumo do lote da unidade...</span>
           </div>
 
           <template v-else-if="resumoLoteData">
@@ -2283,17 +2296,17 @@
               <span>{{ loteError }}</span>
             </div>
 
-            <!-- 5.3 Painel de Conferência da Unidade — 7 Indicadores Obrigatórios -->
+            <!-- Resumo de Indicadores do Lote -->
             <div>
               <div class="flex items-center justify-between mb-2">
                 <h4 class="text-xs font-bold uppercase text-paper-sidebar tracking-wider">
-                  📋 Indicadores de Conferência da Unidade (Pré-Envio Chefia / DIVGP)
+                  📋 Resumo do Lote da Unidade
                 </h4>
                 <span 
                   class="px-2.5 py-0.5 rounded-full text-[11px] font-bold"
-                  :class="resumoLoteData.lote_completo ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : (resumoLoteData.total_pendencias_impeditivas > 0 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-100 text-amber-800 border border-amber-300')"
+                  :class="isModoPostoInformativo ? (((resumoLoteData.total_todas_divergencias_ch ?? 0) > 0 || (resumoLoteData.total_sem_escala ?? 0) > 0) ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-800 border border-emerald-300') : (resumoLoteData.lote_completo ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : (resumoLoteData.total_pendencias_impeditivas > 0 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-100 text-amber-800 border border-amber-300'))"
                 >
-                  {{ resumoLoteData.lote_completo ? '✓ Lote 100% Conferido' : (resumoLoteData.total_pendencias_impeditivas > 0 ? '🚫 Possui Pendências Impeditivas' : '⚠️ Possui Alertas / Escalas Pendentes') }}
+                  {{ isModoPostoInformativo ? (((resumoLoteData.total_todas_divergencias_ch ?? 0) > 0 || (resumoLoteData.total_sem_escala ?? 0) > 0) ? '⚠️ Alerta: Divergência de Carga Horária (Informativo)' : '✓ Posto 100% Conferido') : (resumoLoteData.lote_completo ? '✓ Lote 100% Conferido' : (resumoLoteData.total_pendencias_impeditivas > 0 ? '🚫 Possui Pendências Impeditivas' : '⚠️ Possui Alertas / Escalas Pendentes')) }}
                 </span>
               </div>
 
@@ -2334,8 +2347,8 @@
                   <p class="text-xl font-black mt-1" :class="(resumoLoteData.total_todas_divergencias_ch ?? resumoLoteData.total_divergentes_ch) > 0 ? 'text-orange-900' : 'text-gray-700'">
                     {{ resumoLoteData.total_todas_divergencias_ch ?? resumoLoteData.total_divergentes_ch }}
                   </p>
-                  <p class="text-[10px]" :class="resumoLoteData.total_divergentes_ch > 0 ? 'text-rose-700 font-semibold' : 'text-gray-500'">
-                    {{ resumoLoteData.total_divergentes_ch }} sem justif.
+                  <p class="text-[10px]" :class="isModoPostoInformativo ? 'text-amber-800 font-semibold' : (resumoLoteData.total_divergentes_ch > 0 ? 'text-rose-700 font-semibold' : 'text-gray-500')">
+                    {{ isModoPostoInformativo ? '⚠️ Alerta informativo' : `${resumoLoteData.total_divergentes_ch} sem justif.` }}
                   </p>
                 </div>
 
@@ -2349,28 +2362,36 @@
                 </div>
 
                 <!-- 7. Pendências Impeditivas -->
-                <div class="p-3 rounded-xl border" :class="(resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'border-rose-300 bg-rose-50' : 'border-emerald-200 bg-emerald-50/40'">
-                  <p class="text-[10px] font-bold uppercase leading-tight" :class="(resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'text-rose-800' : 'text-emerald-800'">7. Pend. Impeditivas</p>
-                  <p class="text-xl font-black mt-1" :class="(resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'text-rose-900' : 'text-emerald-900'">
-                    {{ resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch }}
+                <div class="p-3 rounded-xl border" :class="((resumoLoteData.total_pendencias_impeditivas ?? 0) > 0) ? 'border-rose-300 bg-rose-50' : 'border-emerald-200 bg-emerald-50/40'">
+                  <p class="text-[10px] font-bold uppercase leading-tight" :class="((resumoLoteData.total_pendencias_impeditivas ?? 0) > 0) ? 'text-rose-800' : 'text-emerald-800'">7. Pend. Impeditivas</p>
+                  <p class="text-xl font-black mt-1" :class="((resumoLoteData.total_pendencias_impeditivas ?? 0) > 0) ? 'text-rose-900' : 'text-emerald-900'">
+                    {{ resumoLoteData.total_pendencias_impeditivas ?? 0 }}
                   </p>
-                  <p class="text-[10px]" :class="(resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'text-rose-700 font-semibold' : 'text-emerald-700'">
-                    {{ (resumoLoteData.total_pendencias_impeditivas ?? resumoLoteData.total_divergentes_ch) > 0 ? 'Bloqueiam envio' : 'Nenhum bloqueio' }}
+                  <p class="text-[10px]" :class="((resumoLoteData.total_pendencias_impeditivas ?? 0) > 0) ? 'text-rose-700 font-semibold' : 'text-emerald-700'">
+                    {{ (resumoLoteData.total_pendencias_impeditivas ?? 0) > 0 ? 'Bloqueiam envio' : (isModoPostoInformativo ? 'Sem bloqueio (Posto)' : 'Nenhum bloqueio') }}
                   </p>
                 </div>
               </div>
             </div>
 
+            <!-- Alerta Informativo para Supervisor de Posto -->
+            <div v-if="isModoPostoInformativo" class="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2">
+              <span class="text-base">⚠️</span>
+              <span>
+                <b>Alerta: Divergência de Carga Horária (Informativo no Posto):</b> Cargas horárias incompletas/parciais ou colaboradores ainda sem escala neste posto aparecem apenas como alerta informativo e <b>não impedem o envio</b> para revisão da Chefia da Unidade (exceto escalas sem Carga Horária mensal informada).
+              </span>
+            </div>
+
             <!-- Seção A: Pendências Impeditivas & Divergências de Carga Horária (Com Detalhamento 5.2) -->
-            <div v-if="(resumoLoteData.pendencias_impeditivas && resumoLoteData.pendencias_impeditivas.length > 0) || resumoLoteData.divergentes_ch.length > 0" class="p-4 rounded-xl bg-rose-50 border border-rose-300 space-y-2.5">
+            <div v-if="(resumoLoteData.pendencias_impeditivas && resumoLoteData.pendencias_impeditivas.length > 0) || (!isModoPostoInformativo && resumoLoteData.divergentes_ch.length > 0)" class="p-4 rounded-xl bg-rose-50 border border-rose-300 space-y-2.5">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2 text-rose-900 font-bold text-xs">
                   <span>🚫 Pendências Impeditivas ({{ (resumoLoteData.pendencias_impeditivas && resumoLoteData.pendencias_impeditivas.length) || resumoLoteData.divergentes_ch.length }}):</span>
                 </div>
-                <span class="text-[10.5px] font-bold px-2 py-0.5 rounded bg-rose-200/80 text-rose-900">Impede o envio sem correção ou justificativa</span>
+                <span class="text-[10.5px] font-bold px-2 py-0.5 rounded bg-rose-200/80 text-rose-900">Impede o envio sem correção</span>
               </div>
               <p class="text-xs text-rose-700">
-                Corrija os turnos na grade ou registre uma justificativa no campo "Observações" da escala de cada colaborador abaixo:
+                Informe a Carga Horária obrigatória nas escalas pendentes, corrija os turnos ou registre uma justificativa no campo "Observações" antes de enviar:
               </p>
               <div class="overflow-x-auto border border-rose-200 rounded-lg bg-white">
                 <table class="w-full text-xs text-left">
@@ -2399,7 +2420,7 @@
             <div v-if="resumoLoteData.todas_divergencias_ch && resumoLoteData.todas_divergencias_ch.length > 0" class="p-4 rounded-xl bg-orange-50/70 border border-orange-200 space-y-2">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-orange-950">
-                  ⚖️ Detalhamento de Divergências de Carga Horária Planejada × Contratual ({{ resumoLoteData.todas_divergencias_ch.length }})
+                  ⚖️ Detalhamento de Divergências de Carga Horária Calculada × Informada ({{ resumoLoteData.todas_divergencias_ch.length }})
                 </span>
                 <span class="text-[11px] text-orange-800">5.2 Apresentação detalhada de carga horária</span>
               </div>
@@ -2408,7 +2429,7 @@
                   <thead class="bg-orange-100/70 text-orange-950 font-bold text-[10.5px] uppercase">
                     <tr>
                       <th class="px-3 py-1.5">Colaborador</th>
-                      <th class="px-3 py-1.5 text-center">Planejada / Contratual</th>
+                      <th class="px-3 py-1.5 text-center">Calculada / Informada</th>
                       <th class="px-3 py-1.5">Detalhamento</th>
                       <th class="px-3 py-1.5 text-center">Situação</th>
                     </tr>
@@ -2421,9 +2442,9 @@
                       <td class="px-3 py-1.5 text-center">
                         <span 
                           class="px-2 py-0.5 rounded-full text-[10px] font-bold"
-                          :class="div.impeditiva ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-blue-100 text-blue-800 border border-blue-300'"
+                          :class="isModoPostoInformativo ? 'bg-amber-100 text-amber-900 border border-amber-300' : (div.impeditiva ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-blue-100 text-blue-800 border border-blue-300')"
                         >
-                          {{ div.impeditiva ? '🚫 Impeditiva' : '✓ Justificada' }}
+                          {{ isModoPostoInformativo ? '⚠️ Alerta: Divergência de CH' : (div.impeditiva ? '🚫 Impeditiva' : '✓ Justificada') }}
                         </span>
                       </td>
                     </tr>
@@ -2456,7 +2477,7 @@
                 </ul>
               </div>
 
-              <label v-if="loteModalTipo !== 'CONFERENCIA' && resumoLoteData.sem_escala.length > 0" class="flex items-start gap-2 pt-2 border-t border-amber-200 text-xs font-semibold text-amber-950 cursor-pointer select-none">
+              <label v-if="resumoLoteData.sem_escala.length > 0 && !loteApenasCorretas && !isModoPostoInformativo" class="flex items-start gap-2 pt-2 border-t border-amber-200 text-xs font-semibold text-amber-950 cursor-pointer select-none">
                 <input 
                   type="checkbox" 
                   v-model="loteForcarIncompleto" 
@@ -2504,6 +2525,40 @@
               </div>
             </div>
 
+            <!-- Opção de Envio Seletivo: Somente as Escalas Corretas -->
+            <div
+              v-if="podeUsarApenasCorretas"
+              class="p-4 rounded-xl border-2 transition-colors space-y-2.5"
+              :class="loteApenasCorretas ? 'bg-emerald-50 border-emerald-400 shadow-xs' : 'bg-indigo-50/70 border-indigo-200'"
+            >
+              <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  v-model="loteApenasCorretas"
+                  class="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500 h-4 w-4 border-emerald-400 cursor-pointer"
+                />
+                <div class="space-y-0.5">
+                  <span class="text-xs font-extrabold text-gray-900 block">
+                    ✅ Enviar somente as escalas corretas ({{ qtdProntasEnvioModal }} colaborador(es) pronto(s))
+                  </span>
+                  <span class="text-[11px] text-gray-700 block leading-relaxed">
+                    Encaminha apenas as escalas sem divergências e sem pendências impeditivas. Os demais colaboradores (com divergência de carga horária, conflitos ou sem escala preenchida) permanecerão na unidade para correção e envio posterior.
+                  </span>
+                </div>
+              </label>
+
+              <div v-if="loteApenasCorretas && prontasEnvioModalLista.length > 0" class="pt-2 border-t border-emerald-200 space-y-1">
+                <p class="text-[10.5px] font-bold uppercase text-emerald-900">
+                  Colaboradores que serão encaminhados agora ({{ prontasEnvioModalLista.length }}):
+                </p>
+                <ul class="text-xs text-emerald-950 space-y-0.5 max-h-28 overflow-y-auto pl-4 list-disc">
+                  <li v-for="p in prontasEnvioModalLista" :key="p.funcionario_id">
+                    <b>{{ p.nome }}</b> <span class="text-emerald-800/80">(SIAPE: {{ p.matricula }})</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
             <!-- Lote 100% Completo -->
             <div v-if="resumoLoteData.lote_completo" class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2 font-medium">
               <span class="text-base">✅</span>
@@ -2512,16 +2567,18 @@
               </span>
             </div>
 
-            <!-- Observação / Justificativa do Envio do Lote (quando em modo de envio) -->
-            <div v-if="loteModalTipo !== 'CONFERENCIA'" class="space-y-1.5">
+            <!-- Observação / Justificativa do Envio do Lote -->
+            <div class="space-y-1.5">
               <label class="block text-xs font-bold uppercase text-paper-sidebar">
                 Observação / Justificativa do Envio do Lote
-                <span v-if="resumoLoteData.sem_escala.length > 0" class="text-rose-600">* (Obrigatória para lote incompleto)</span>
+                <span v-if="resumoLoteData.sem_escala.length > 0 && !loteApenasCorretas && !isModoPostoInformativo" class="text-rose-600">* (Obrigatória para lote incompleto)</span>
+                <span v-else-if="isModoPostoInformativo" class="text-amber-800 font-normal normal-case">(Opcional — envio do posto para revisão da Chefia da Unidade)</span>
+                <span v-else-if="loteApenasCorretas" class="text-emerald-700 font-normal normal-case">(Opcional no envio somente de escalas corretas)</span>
               </label>
               <textarea 
                 v-model="loteJustificativa" 
                 rows="2"
-                placeholder="Informe observações sobre o envio deste lote (obrigatório caso existam colaboradores sem escala no lote)..."
+                :placeholder="loteApenasCorretas ? 'Observação opcional sobre este envio parcial das escalas corretas...' : 'Informe observações sobre o envio deste lote (obrigatório caso existam colaboradores sem escala no lote)...'"
                 class="form-control text-xs w-full"
               ></textarea>
             </div>
@@ -2539,60 +2596,32 @@
         </div>
 
         <!-- Footer -->
-        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2 flex-wrap">
-            <!-- Atalhos rápidos quando aberto no modo Painel de Conferência -->
-            <template v-if="loteModalTipo === 'CONFERENCIA' && resumoLoteData">
-              <button
-                v-if="!isTopLevelForSelectedUnit || authStore.isAdmin"
-                type="button"
-                @click="loteModalTipo = 'REVISAO'"
-                class="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
-              >
-                <ArrowUpCircleIcon class="h-4 w-4" />
-                <span>Prosseguir: Enviar Lote p/ Revisão</span>
-              </button>
-              <button
-                v-if="isTopLevelForSelectedUnit || authStore.isAdmin"
-                type="button"
-                @click="loteModalTipo = 'DIVGP'"
-                class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
-              >
-                <ArrowUpCircleIcon class="h-4 w-4" />
-                <span>Prosseguir: Encaminhar Lote à DIVGP</span>
-              </button>
-              <button
-                v-if="authStore.isAdmin"
-                type="button"
-                @click="loteModalTipo = 'PUBLICAR'"
-                class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
-              >
-                <MegaphoneIcon class="h-4 w-4" />
-                <span>Prosseguir: Publicar Unidade</span>
-              </button>
-            </template>
-          </div>
-          <div class="flex items-center gap-3 ml-auto">
-            <button 
-              type="button" 
-              @click="showLoteModal = false" 
-              class="px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-200 rounded-lg transition-colors cursor-pointer"
-            >
-              {{ loteModalTipo === 'CONFERENCIA' ? 'Fechar Painel' : 'Cancelar' }}
-            </button>
-            <button 
-              v-if="loteModalTipo !== 'CONFERENCIA'"
-              type="button" 
-              @click="confirmarEnvioLote" 
-              :disabled="enviandoLote || !resumoLoteData || resumoLoteData.total_prontas_envio === 0 || (resumoLoteData.total_divergentes_ch > 0 && !(loteModalTipo !== 'REVISAO' && authStore.isAdmin)) || (resumoLoteData.total_sem_escala > 0 && (!loteForcarIncompleto || loteJustificativa.trim().length < 3))"
-              class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-2 cursor-pointer"
-            >
-              <ArrowUpCircleIcon class="h-4 w-4" />
-              <span>
-                {{ enviandoLote ? 'Processando Lote...' : `Confirmar Envio de ${resumoLoteData?.total_prontas_envio || 0} Escala(s)` }}
-              </span>
-            </button>
-          </div>
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex flex-wrap items-center justify-end gap-3">
+          <button 
+            type="button" 
+            @click="showLoteModal = false" 
+            class="px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-200 rounded-lg transition-colors cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button 
+            type="button" 
+            @click="confirmarEnvioLote" 
+            :disabled="loteSubmitDisabled"
+            class="px-5 py-2 text-white rounded-lg text-xs font-bold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+            :class="loteApenasCorretas && (loteModalTipo === 'DIVGP' || loteModalTipo === 'REVISAO') ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-paper-primary hover:bg-paper-primary-hover'"
+          >
+            <ArrowUpCircleIcon class="h-4 w-4" />
+            <span>
+              {{
+                enviandoLote
+                  ? 'Processando Lote...'
+                  : (loteApenasCorretas && (loteModalTipo === 'DIVGP' || loteModalTipo === 'REVISAO')
+                      ? `Enviar Somente ${qtdProntasEnvioModal} Escala(s) Correta(s)`
+                      : `Confirmar Envio de ${qtdProntasEnvioModal} Escala(s)`)
+              }}
+            </span>
+          </button>
         </div>
       </div>
     </div>
@@ -2767,137 +2796,6 @@
       </div>
     </div>
 
-    <!-- ========================================================== -->
-    <!-- MODAL 7: HISTÓRICO DE VERSÕES PUBLICADAS DA UNIDADE        -->
-    <!-- ========================================================== -->
-    <div 
-      v-if="showVersoesPublicadasModal" 
-      class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-      @click.self="showVersoesPublicadasModal = false"
-    >
-      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl border border-gray-200 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
-        <!-- Header -->
-        <div class="bg-paper-sidebar text-white px-6 py-4 flex items-center justify-between">
-          <div class="flex items-center gap-2.5">
-            <CheckCircleIcon class="h-6 w-6 text-emerald-300" />
-            <div>
-              <h3 class="font-bold text-base">
-                Histórico de Versões Publicadas · {{ getUnidadeNomeDisplay() }}
-              </h3>
-              <p class="text-xs text-blue-200">
-                Período: {{ mesesNomes[selectedMes - 1] }} / {{ selectedAno }} · Preservação integral de versões anteriores após republicação
-              </p>
-            </div>
-          </div>
-          <button @click="showVersoesPublicadasModal = false" class="text-gray-300 hover:text-white p-1 rounded-lg cursor-pointer">
-            <XMarkIcon class="h-5 w-5" />
-          </button>
-        </div>
-
-        <!-- Body -->
-        <div class="p-6 max-h-[75vh] overflow-y-auto space-y-4">
-          <div v-if="loadingVersoesPublicadas" class="py-12 text-center text-gray-500 text-xs">
-            Carregando histórico de versões publicadas da unidade...
-          </div>
-
-          <div v-else-if="versoesPublicadasUnidade.length === 0" class="py-10 text-center text-gray-500 text-xs">
-            Nenhuma versão publicada registrada para esta unidade até o momento.
-          </div>
-
-          <template v-else>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div 
-                v-for="(v, vIdx) in versoesPublicadasUnidade" 
-                :key="v.id"
-                @click="selectedVersaoPublicadaDetalhe = v"
-                class="p-3.5 rounded-xl border transition-all cursor-pointer"
-                :class="selectedVersaoPublicadaDetalhe?.id === v.id ? 'bg-emerald-50/70 border-emerald-400 ring-2 ring-emerald-300' : 'bg-white border-gray-200 hover:bg-gray-50'"
-              >
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-black" :class="vIdx === 0 ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-slate-200 text-slate-800'">
-                    Versão v{{ v.versao }} {{ vIdx === 0 ? '(Versão Atual)' : '(Versão Anterior Preservada)' }}
-                  </span>
-                  <span v-if="v.is_republicacao" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                    🔄 Republicação
-                  </span>
-                </div>
-                <div class="text-xs text-gray-700 mt-1.5">
-                  📅 <b>{{ formatDateTimeBR(v.data_publicacao) }}</b> · Publicado por <b>{{ v.publicado_por }}</b>
-                </div>
-                <div class="text-[11px] text-gray-500 mt-0.5">
-                  {{ v.total_escalas_publicadas }} de {{ v.total_colaboradores_unidade }} escala(s) publicada(s)
-                </div>
-                <div v-if="v.motivo_republicacao" class="text-[11px] text-emerald-950 bg-white/90 px-2 py-1 rounded border border-emerald-200 mt-1.5">
-                  💬 {{ v.motivo_republicacao }}
-                </div>
-              </div>
-            </div>
-
-            <!-- Tabela com o Snapshot Preservado da Versão Selecionada -->
-            <div v-if="selectedVersaoPublicadaDetalhe" class="border border-gray-200 rounded-xl overflow-hidden mt-3">
-              <div class="bg-slate-100 px-4 py-2.5 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span class="font-bold text-slate-900">
-                  📋 Escalas Preservadas na Versão v{{ selectedVersaoPublicadaDetalhe.versao }} ({{ selectedVersaoPublicadaDetalhe.uorg_nome }})
-                </span>
-                <span class="text-[11px] text-slate-600 font-mono">
-                  Data de Publicação: {{ formatDateTimeBR(selectedVersaoPublicadaDetalhe.data_publicacao) }}
-                </span>
-              </div>
-              <div class="overflow-x-auto max-h-80">
-                <table class="w-full text-xs text-left">
-                  <thead class="bg-gray-50 text-gray-700 uppercase font-bold text-[10.5px] border-b border-gray-200">
-                    <tr>
-                      <th class="px-3 py-2">Colaborador (SIAPE)</th>
-                      <th class="px-3 py-2">Cargo / Posto</th>
-                      <th class="px-3 py-2 text-center">Carga Horária</th>
-                      <th class="px-3 py-2">Dias Alocados na Versão v{{ selectedVersaoPublicadaDetalhe.versao }}</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-gray-100">
-                    <tr v-for="esc in selectedVersaoPublicadaDetalhe.escalas" :key="esc.funcionario_id" class="hover:bg-gray-50">
-                      <td class="px-3 py-2">
-                        <div class="font-bold text-gray-900">{{ esc.nome }}</div>
-                        <div class="text-[10px] text-gray-500 font-mono">SIAPE: {{ esc.matricula }}</div>
-                      </td>
-                      <td class="px-3 py-2 text-[11px] text-gray-600">
-                        <div>{{ esc.cargo }}</div>
-                        <div class="text-[10px] text-gray-400">Posto: {{ esc.posto_nome }}</div>
-                      </td>
-                      <td class="px-3 py-2 text-center font-mono font-bold text-[11px]">
-                        {{ esc.total_horas_escaladas }}h / {{ esc.carga_horaria_mensal_teto }}h
-                      </td>
-                      <td class="px-3 py-2">
-                        <div class="flex flex-wrap gap-1">
-                          <span 
-                            v-for="d in esc.dias" 
-                            :key="d.dia"
-                            class="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300"
-                          >
-                            D{{ d.dia }}:{{ d.sigla || (d.is_ferias ? 'FE' : '-') }}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </template>
-        </div>
-
-        <!-- Footer -->
-        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end">
-          <button 
-            type="button" 
-            @click="showVersoesPublicadasModal = false" 
-            class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
-          >
-            Fechar
-          </button>
-        </div>
-      </div>
-    </div>
-
     <!-- ========================================================================= -->
     <!-- MODAL 8: CENTRAL DE FÉRIAS (FONTE ÚNICA, IMPORTAÇÃO CONTROLADA E DIVGP)   -->
     <!-- ========================================================================= -->
@@ -2922,9 +2820,9 @@
               </p>
             </div>
           </div>
-          <button @click="showCentralFeriasModal = false" class="text-gray-300 hover:text-white p-1 rounded-lg cursor-pointer">
+          <!--button @click="showCentralFeriasModal = false" class="text-gray-300 hover:text-white p-1 rounded-lg cursor-pointer">
             <XMarkIcon class="h-5 w-5" />
-          </button>
+          </button-->
         </div>
 
         <!-- Tabs da Central de Férias -->
@@ -3279,7 +3177,7 @@ import {
 } from '@heroicons/vue/24/outline';
 
 import api from '../services/api';
-import gradeService, { ColaboradorGradeRow, GradeIndicators, ResumoLoteUnidade, GradeMovimentacaoItem, UnidadePublicacaoVersaoItem, FeriasConsolidadoItem } from '../services/gradeService';
+import gradeService, { ColaboradorGradeRow, GradeIndicators, ResumoLoteUnidade, GradeMovimentacaoItem, FeriasConsolidadoItem } from '../services/gradeService';
 import gerenciaService, { UserScopeResponse } from '../services/gerenciaService';
 import { useAuthStore } from '../stores/auth';
 import { useSearchFilterState } from '../composables/useSearchFilterState';
@@ -3426,8 +3324,8 @@ const toggleSort = (col: string) => {
     sortDirection.value = sortDirection.value === 'asc' ? 'desc' : 'asc';
   } else {
     sortColumn.value = col;
-    // Para dias_alocados e horas o padrão útil é decrescente; para dia específico (dia_) a ordenação solicitada é ascendente por código/cargo/nome
-    sortDirection.value = (col === 'dias_alocados' || col === 'horas') ? 'desc' : 'asc';
+    // Para dias_alocados, horas e ch_informada o padrão útil é decrescente; para dia específico (dia_) a ordenação solicitada é ascendente por código/cargo/nome
+    sortDirection.value = (col === 'dias_alocados' || col === 'horas' || col === 'ch_informada') ? 'desc' : 'asc';
   }
 };
 
@@ -3495,7 +3393,16 @@ const sortedMatrixData = computed(() => {
       return temAlocacaoB - temAlocacaoA; // Alocados primeiro (1 antes de 0)
     }
 
-    // Se o usuário clicou especificamente em 'horas' ou 'dias_alocados':
+    // Se o usuário clicou especificamente em 'ch_informada', 'horas' ou 'dias_alocados':
+    if (col === 'ch_informada') {
+      const chA = a.carga_horaria_informada !== null && a.carga_horaria_informada !== undefined ? Number(a.carga_horaria_informada) : -1;
+      const chB = b.carga_horaria_informada !== null && b.carga_horaria_informada !== undefined ? Number(b.carga_horaria_informada) : -1;
+      if (chA !== chB) {
+        return (chA - chB) * dir;
+      }
+      return compareByCargoAndNome(a, b);
+    }
+
     if (col === 'horas') {
       const hA = a.total_horas_escaladas || 0;
       const hB = b.total_horas_escaladas || 0;
@@ -3623,7 +3530,7 @@ const sortedEscalas = computed(() => {
   const seenAbono = new Set<string>();
   const filtered = escalas.value.filter(e => {
     const s = (e.sigla || e.codigo || '').trim().toUpperCase();
-    if (s.startswith ? s.startsWith('AB') : s.indexOf('AB') === 0) {
+    if (s.startsWith('AB')) {
       if (s !== 'ABONO') return false;
       if (seenAbono.has('ABONO')) return false;
       seenAbono.add('ABONO');
@@ -3643,6 +3550,42 @@ const sortedLegendas = computed(() => {
   });
   return filtered.sort((a, b) => (a.sigla || '').localeCompare(b.sigla || '', 'pt-BR', { sensitivity: 'base' }));
 });
+
+const FOLGAS_AFASTAMENTOS_FIXAS = new Set(['ABONO', 'A', 'F', 'FE', 'FJ', 'FR', 'LM', 'LP']);
+
+const sortedLegendasModalDiaria = computed(() => {
+  const escalasSiglas = new Set(sortedEscalas.value.map(e => (e.sigla || '').trim().toUpperCase()));
+  return sortedLegendas.value.filter(l => {
+    const s = (l.sigla || '').trim().toUpperCase();
+    return Boolean(s) && !escalasSiglas.has(s) && !FOLGAS_AFASTAMENTOS_FIXAS.has(s);
+  });
+});
+
+const allModalSiglasDiariaMap = computed(() => {
+  const map = new Map<string, string>();
+  for (const e of sortedEscalas.value) {
+    if (e.sigla) map.set(e.sigla.trim().toUpperCase(), e.sigla);
+  }
+  for (const l of sortedLegendasModalDiaria.value) {
+    if (l.sigla) {
+      const up = l.sigla.trim().toUpperCase();
+      if (!map.has(up)) map.set(up, l.sigla);
+    }
+  }
+  for (const f of FOLGAS_AFASTAMENTOS_FIXAS) {
+    if (!map.has(f)) map.set(f, f);
+  }
+  return map;
+});
+
+const normalizarSiglaParaSelectModal = (sigla?: string | null): string => {
+  if (!sigla) return '';
+  const trimmed = sigla.trim();
+  if (!trimmed) return '';
+  const up = trimmed.toUpperCase();
+  if (up === 'AB' || up.startsWith('AB')) return allModalSiglasDiariaMap.value.get('ABONO') || 'ABONO';
+  return allModalSiglasDiariaMap.value.get(up) || trimmed;
+};
 
 // Conjuntos de IDs de Unidades e Postos que possuem funcionários efetivamente lotados
 const uorgIdsComFuncionarios = computed(() => {
@@ -3670,11 +3613,25 @@ const postoIdsComFuncionarios = computed(() => {
   return set;
 });
 
+// Indica se o usuário logado é Supervisor de Posto(s) de Serviço (1 ou mais postos vinculados)
+const isPostoScopedManager = computed(() => {
+  if (authStore.isAdmin) return false;
+  if (!userScope.value || userScope.value.is_admin || userScope.value.nivel !== 'POSTO') return false;
+  return Array.isArray(userScope.value.posto_ids) && userScope.value.posto_ids.length > 0;
+});
+
+const isSinglePostoScopedManager = computed(() => {
+  return isPostoScopedManager.value && (userScope.value?.posto_ids?.length || 0) <= 1;
+});
+
 // Postos filtrados pela UORG selecionada (ordenados alfabeticamente e sem nomes duplicados).
-// Quando uma unidade é selecionada, exibe os postos vinculados à UORG ou às suas subordinadas (e se tiverem funcionários lotados ou vinculação à unidade).
+// Quando o usuário é Supervisor de Posto, restringe estritamente aos seus postos autorizados.
 const postosFiltrados = computed(() => {
   let list = [...todosPostos.value];
-  if (selectedUnidadeId.value) {
+  if (isPostoScopedManager.value) {
+    const allowedPostos = new Set<number>(userScope.value?.posto_ids || []);
+    list = list.filter(p => allowedPostos.has(Number(p.id)));
+  } else if (selectedUnidadeId.value) {
     let targetUorgIds: Set<number>;
     if (incluirSubordinadas.value) {
       targetUorgIds = getDescendantUorgIds(selectedUnidadeId.value);
@@ -3709,16 +3666,28 @@ const postosFiltrados = computed(() => {
 
 // ==========================================
 // Permissões de Unidade por Escopo Hierárquico
-// Filtra apenas as unidades que possuem funcionários lotados
+// Filtra apenas as unidades que possuem funcionários lotados (ou que estejam no escopo do gestor)
 // ==========================================
 const unidadesDisponiveis = computed(() => {
-  let list = unidades.value.filter(u => uorgIdsComFuncionarios.value.has(u.id));
+  const allowedArr = userScope.value?.uorg_ids || userScope.value?.unidade_ids || [];
+  const allowedSet = new Set<number>(allowedArr);
+  const isRestricted = Boolean(userScope.value && !userScope.value.is_admin && userScope.value.unidade_ids !== null);
 
-  if (userScope.value && !userScope.value.is_admin && userScope.value.unidade_ids !== null) {
-    const allowed = new Set(userScope.value.unidade_ids);
-    list = list.filter(u => allowed.has(u.id));
+  let list = unidades.value.filter(u =>
+    uorgIdsComFuncionarios.value.has(u.id) || (isRestricted && allowedSet.has(u.id))
+  );
+
+  if (isRestricted) {
+    list = list.filter(u => allowedSet.has(u.id));
   }
   return [...list].sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' }));
+});
+
+// Indica se o usuário logado é gestor restrito a uma única unidade (ex: Chefe de Unidade)
+const isSingleUnitScopedManager = computed(() => {
+  if (authStore.isAdmin) return false;
+  if (!userScope.value || userScope.value.is_admin || userScope.value.nivel === 'DIVGP_ADMIN') return false;
+  return unidadesDisponiveis.value.length <= 1;
 });
 
 // Formatação hierárquica em árvore das unidades disponíveis (protegido contra recursão infinita)
@@ -3787,19 +3756,35 @@ const unidadesFormatadasHierarquia = computed(() => {
   return result;
 });
 
-// Verifica se o usuário atual é o gestor do nível hierárquico mais alto para a UORG selecionada
+// Verifica se a UORG selecionada possui ao menos um Posto de Serviço próprio (distinto do próprio nome da unidade)
+const unidadeSelecionadaTemPostosServico = computed(() => {
+  if (!selectedUnidadeId.value) return false;
+  const u = unidades.value.find(item => item.id === selectedUnidadeId.value);
+  const uNomeNorm = (u?.nome || '').trim().toLowerCase();
+  return todosPostos.value.some(p => {
+    const pUorgId = Number(p.uorg_id || p.unidade_id);
+    if (pUorgId !== Number(selectedUnidadeId.value)) return false;
+    const pNomeNorm = (p.nome || '').trim().toLowerCase();
+    return Boolean(pNomeNorm && pNomeNorm !== 'geral' && pNomeNorm !== uNomeNorm);
+  });
+});
+
+// Verifica se o usuário atual atua como Chefia da Unidade (nível UORG/UNIDADE/SETOR na UORG ou ancestral) ou Admin/DIVGP
 const isTopLevelForSelectedUnit = computed(() => {
+  if (authStore.isAdmin) return true;
   if (!userScope.value || userScope.value.is_admin || userScope.value.nivel === 'DIVGP_ADMIN') {
     return true;
   }
   if (!selectedUnidadeId.value) return false;
+  if (userScope.value.nivel === 'POSTO') return false;
+
   const u = unidades.value.find(item => item.id === selectedUnidadeId.value);
   if (!u) return false;
 
-  const userUorgs = new Set(userScope.value.uorg_ids || []);
-  
-  // Se a UORG é raiz (sem pai) e o usuário a gerencia diretamente
-  if (!u.uorg_pai_id && userUorgs.has(u.id)) {
+  const userUorgs = new Set(userScope.value.uorg_ids || userScope.value.unidade_ids || []);
+
+  // Se o usuário é Chefe da própria UORG (nível UORG/UNIDADE/SETOR)
+  if (userUorgs.has(u.id)) {
     return true;
   }
 
@@ -3811,6 +3796,18 @@ const isTopLevelForSelectedUnit = computed(() => {
   }
 
   return false;
+});
+
+// Só exibe a etapa intermediária "Enviar para Revisão" se a unidade possuir Postos de Serviço
+// E o usuário não for a própria Chefia da Unidade (ou for Admin visualizando unidade com postos)
+const precisaEnviarParaRevisao = computed(() => {
+  if (matrixData.value.length === 0) return false;
+  if (selectedPostoId.value) {
+    return !isTopLevelForSelectedUnit.value || authStore.isAdmin;
+  }
+  if (!selectedUnidadeId.value) return false;
+  if (!unidadeSelecionadaTemPostosServico.value) return false;
+  return !isTopLevelForSelectedUnit.value || authStore.isAdmin;
 });
 
 // Quantidade de dias no mês selecionado
@@ -4083,6 +4080,44 @@ const feriadosMesMap = computed(() => {
   return map;
 });
 
+const isFeriadoOficialRegistro = (tipo?: string | null, nome?: string | null): boolean => {
+  const tipoTxt = (tipo || '').trim().toLowerCase();
+  const nomeTxt = (nome || '').trim().toLowerCase();
+  return !tipoTxt.includes('facultativo') && !nomeTxt.includes('facultativo');
+};
+
+const feriadosOficiaisMesCriarSet = computed(() => {
+  const set = new Set<number>();
+  feriadosLista.value.forEach(f => {
+    if (f.data && isFeriadoOficialRegistro(f.tipo, f.nome)) {
+      const parts = f.data.split('-');
+      const ano = parseInt(parts[0], 10);
+      const mes = parseInt(parts[1], 10);
+      const dia = parseInt(parts[2], 10);
+      if (ano === Number(criarForm.ano) && mes === Number(criarForm.mes)) {
+        set.add(dia);
+      }
+    }
+  });
+  return set;
+});
+
+const feriadosOficiaisMesCriarMap = computed(() => {
+  const map: Record<number, string> = {};
+  feriadosLista.value.forEach(f => {
+    if (f.data && isFeriadoOficialRegistro(f.tipo, f.nome)) {
+      const parts = f.data.split('-');
+      const ano = parseInt(parts[0], 10);
+      const mes = parseInt(parts[1], 10);
+      const dia = parseInt(parts[2], 10);
+      if (ano === Number(criarForm.ano) && mes === Number(criarForm.mes)) {
+        map[dia] = f.nome;
+      }
+    }
+  });
+  return map;
+});
+
 const feriadosMesCriarMap = computed(() => {
   const map: Record<number, string> = {};
   feriadosLista.value.forEach(f => {
@@ -4263,9 +4298,19 @@ const onUnidadeChange = () => {
 };
 
 const clearFilters = () => {
-  selectedUnidadeId.value = undefined;
+  const allowedIds = userScope.value?.uorg_ids || userScope.value?.unidade_ids;
+  if (!authStore.isAdmin && userScope.value && !userScope.value.is_admin && allowedIds && allowedIds.length > 0) {
+    selectedUnidadeId.value = allowedIds[0];
+  } else {
+    selectedUnidadeId.value = undefined;
+  }
   selectedCargoId.value = undefined;
-  selectedPostoId.value = undefined;
+  const allowedPostos = userScope.value?.posto_ids || [];
+  if (!authStore.isAdmin && userScope.value?.nivel === 'POSTO' && allowedPostos.length === 1) {
+    selectedPostoId.value = allowedPostos[0];
+  } else {
+    selectedPostoId.value = undefined;
+  }
   selectedStatus.value = 'Todos';
   searchTerm.value = '';
   selectedDiaHighlight.value = null;
@@ -4318,12 +4363,6 @@ const fetchData = async () => {
     indicators.total_inconsistencias = matrixRes.filter(
       r => r.grade_id && (r.ultrapassou_carga_horaria || (r.incompleta_carga_horaria && !r.tem_justificativa))
     ).length;
-
-    if (selectedUnidadeId.value) {
-      fetchVersoesPublicadasUnidade();
-    } else {
-      versoesPublicadasUnidade.value = [];
-    }
   } catch (error) {
     console.error('Erro ao buscar dados da grade:', error);
   } finally {
@@ -4347,13 +4386,68 @@ const enviarSuperiorSingleGrade = async (gradeId: number) => {
 // CONTROLE DE ENVIO POR LOTE, DEVOLUÇÃO E HISTÓRICO
 // ==========================================
 const showLoteModal = ref(false);
-const loteModalTipo = ref<'CONFERENCIA' | 'REVISAO' | 'DIVGP' | 'PUBLICAR'>('CONFERENCIA');
+const loteModalTipo = ref<'REVISAO' | 'DIVGP' | 'PUBLICAR'>('DIVGP');
 const loadingResumoLote = ref(false);
 const enviandoLote = ref(false);
 const loteError = ref('');
 const loteForcarIncompleto = ref(false);
+const loteApenasCorretas = ref(false);
 const loteJustificativa = ref('');
 const resumoLoteData = ref<ResumoLoteUnidade | null>(null);
+
+const prontasEnvioModalLista = computed(() => {
+  if (!resumoLoteData.value) return [];
+  if (loteModalTipo.value === 'DIVGP' || loteModalTipo.value === 'REVISAO') {
+    return resumoLoteData.value.prontas_envio_divgp ?? resumoLoteData.value.prontas_envio ?? [];
+  }
+  return resumoLoteData.value.prontas_envio ?? [];
+});
+
+const qtdProntasEnvioModal = computed(() => prontasEnvioModalLista.value.length);
+
+const possuiPendenciasOuFaltantesLote = computed(() => {
+  if (!resumoLoteData.value) return false;
+  return (
+    (resumoLoteData.value.total_divergentes_ch ?? 0) > 0 ||
+    (resumoLoteData.value.total_pendencias_impeditivas ?? 0) > 0 ||
+    (resumoLoteData.value.total_sem_escala ?? 0) > 0
+  );
+});
+
+const isModoPostoInformativo = computed(() => {
+  return Boolean(resumoLoteData.value?.modo_posto_informativo || isPostoScopedManager.value);
+});
+
+const podeUsarApenasCorretas = computed(() => {
+  const temPendImpeditiva = (resumoLoteData.value?.pendencias_impeditivas?.length ?? resumoLoteData.value?.total_pendencias_impeditivas ?? 0) > 0;
+  if (isModoPostoInformativo.value && !temPendImpeditiva) return false;
+  return (
+    (loteModalTipo.value === 'DIVGP' || loteModalTipo.value === 'REVISAO') &&
+    (possuiPendenciasOuFaltantesLote.value || temPendImpeditiva) &&
+    qtdProntasEnvioModal.value > 0
+  );
+});
+
+const loteSubmitDisabled = computed(() => {
+  if (enviandoLote.value || !resumoLoteData.value) return true;
+  const qtdPendImpeditivas = resumoLoteData.value.pendencias_impeditivas?.length ?? resumoLoteData.value.total_pendencias_impeditivas ?? 0;
+  if (loteApenasCorretas.value && (loteModalTipo.value === 'DIVGP' || loteModalTipo.value === 'REVISAO')) {
+    return qtdProntasEnvioModal.value === 0;
+  }
+  if (isModoPostoInformativo.value) {
+    if (qtdPendImpeditivas > 0) return true;
+    return qtdProntasEnvioModal.value === 0;
+  }
+  if (qtdProntasEnvioModal.value === 0) return true;
+  if (qtdPendImpeditivas > 0) return true;
+  if (resumoLoteData.value.total_divergentes_ch > 0 && !(loteModalTipo.value !== 'REVISAO' && authStore.isAdmin)) {
+    return true;
+  }
+  if (resumoLoteData.value.total_sem_escala > 0 && (!loteForcarIncompleto.value || loteJustificativa.value.trim().length < 3)) {
+    return true;
+  }
+  return false;
+});
 
 const formatDateTimeBR = (isoStr?: string | null): string => {
   if (!isoStr) return '';
@@ -4397,62 +4491,78 @@ const getRastreabilidadeTooltip = (row: ColaboradorGradeRow): string => {
   return parts.join(' · ');
 };
 
-const openControleLoteModal = async (tipo: 'CONFERENCIA' | 'REVISAO' | 'DIVGP' | 'PUBLICAR') => {
-  if (!selectedUnidadeId.value) {
-    alert('Selecione uma Unidade / UORG específica para abrir o Painel de Conferência da Unidade.');
+const getCurrentBatchFilters = () => {
+  const isDivgp = selectedStatus.value === 'DIVGP_PUBLICADAS';
+  const statusParam = (selectedStatus.value !== 'Todos' && !isDivgp) ? selectedStatus.value : undefined;
+  return {
+    posto_id: selectedPostoId.value ? Number(selectedPostoId.value) : undefined,
+    cargo_id: selectedCargoId.value ? Number(selectedCargoId.value) : undefined,
+    status: statusParam,
+    apenas_publicadas: isDivgp,
+    search: searchTerm.value.trim() || undefined,
+    incluir_subordinadas: selectedUnidadeId.value ? incluirSubordinadas.value : false
+  };
+};
+
+const openControleLoteModal = async (tipo: 'REVISAO' | 'DIVGP' | 'PUBLICAR') => {
+  if (!selectedUnidadeId.value && !authStore.isAdmin && !selectedPostoId.value) {
+    alert('Selecione uma Unidade / UORG específica para prosseguir com o envio do lote.');
     return;
   }
   loteModalTipo.value = tipo;
   loteError.value = '';
   loteForcarIncompleto.value = false;
+  loteApenasCorretas.value = false;
   loteJustificativa.value = '';
   resumoLoteData.value = null;
   showLoteModal.value = true;
   loadingResumoLote.value = true;
   try {
+    const filtrosAtuais = getCurrentBatchFilters();
     resumoLoteData.value = await gradeService.getResumoLote(
-      Number(selectedUnidadeId.value),
+      selectedUnidadeId.value ? Number(selectedUnidadeId.value) : undefined,
       Number(selectedMes.value),
-      Number(selectedAno.value)
+      Number(selectedAno.value),
+      filtrosAtuais
     );
   } catch (err: any) {
-    loteError.value = err.response?.data?.detail || 'Erro ao carregar diagnóstico do lote da unidade.';
+    loteError.value = err.response?.data?.detail || 'Erro ao carregar diagnóstico do lote com os filtros selecionados.';
   } finally {
     loadingResumoLote.value = false;
   }
 };
 
-const openPainelConferenciaUnidade = async () => {
-  await openControleLoteModal('CONFERENCIA');
-};
-
 const confirmarEnvioLote = async () => {
-  if (!selectedUnidadeId.value || !resumoLoteData.value) return;
+  if (!resumoLoteData.value) return;
   loteError.value = '';
   enviandoLote.value = true;
   try {
+    const filtrosAtuais = getCurrentBatchFilters();
     const opts = {
       forcar_envio_incompleto: loteForcarIncompleto.value,
-      justificativa_lote: loteJustificativa.value.trim() || undefined
+      apenas_corretas: loteApenasCorretas.value,
+      justificativa_lote: loteJustificativa.value.trim() || undefined,
+      ...filtrosAtuais
     };
+    const unidadeIdParam = selectedUnidadeId.value ? Number(selectedUnidadeId.value) : undefined;
     let res: any;
     if (loteModalTipo.value === 'REVISAO') {
       res = await gradeService.enviarLoteSuperior(
-        Number(selectedUnidadeId.value),
+        unidadeIdParam,
         Number(selectedMes.value),
         Number(selectedAno.value),
         opts
       );
     } else if (loteModalTipo.value === 'DIVGP') {
       res = await gradeService.enviarLoteDivgp(
-        Number(selectedUnidadeId.value),
+        unidadeIdParam,
         Number(selectedMes.value),
         Number(selectedAno.value),
         opts
       );
     } else {
       res = await gradeService.publishAllInUnit(
-        Number(selectedUnidadeId.value),
+        unidadeIdParam,
         Number(selectedMes.value),
         Number(selectedAno.value),
         opts
@@ -4614,57 +4724,16 @@ const publishAllUnidade = async () => {
 };
 
 // ==========================================
-// VERSÕES PUBLICADAS E REPUBLICAÇÃO POR UNIDADE
+// REABERTURA DE UNIDADE PUBLICADA PARA CORREÇÃO
 // ==========================================
-const versoesPublicadasUnidade = ref<UnidadePublicacaoVersaoItem[]>([]);
-const showVersoesPublicadasModal = ref(false);
-const loadingVersoesPublicadas = ref(false);
-const selectedVersaoPublicadaDetalhe = ref<UnidadePublicacaoVersaoItem | null>(null);
-
-const ultimaVersaoPublicadaUnidade = computed(() => {
-  return versoesPublicadasUnidade.value.length > 0 ? versoesPublicadasUnidade.value[0] : null;
-});
-
 const hasGradesPublicadasNaUnidade = computed(() => {
   return matrixData.value.some(r => r.grade_status === 'Publicada');
 });
 
-const fetchVersoesPublicadasUnidade = async () => {
-  if (!selectedUnidadeId.value) {
-    versoesPublicadasUnidade.value = [];
-    return;
-  }
-  try {
-    const lista = await gradeService.getVersoesPublicadasUnidade(
-      Number(selectedUnidadeId.value),
-      Number(selectedMes.value),
-      Number(selectedAno.value)
-    );
-    versoesPublicadasUnidade.value = lista;
-    if (lista.length > 0) {
-      selectedVersaoPublicadaDetalhe.value = lista[0];
-    }
-  } catch (err) {
-    console.warn('Não foi possível carregar versões publicadas da unidade:', err);
-  }
-};
-
-const openVersoesPublicadasModal = async () => {
-  if (!selectedUnidadeId.value) return;
-  showVersoesPublicadasModal.value = true;
-  loadingVersoesPublicadas.value = true;
-  try {
-    await fetchVersoesPublicadasUnidade();
-  } finally {
-    loadingVersoesPublicadas.value = false;
-  }
-};
-
 const reabrirUnidadeAtualParaCorrecao = async () => {
   if (!selectedUnidadeId.value) return;
   const uNome = getUnidadeNomeDisplay();
-  const verAtual = ultimaVersaoPublicadaUnidade.value?.versao || 1;
-  const motivo = prompt(`Informe o motivo para reabrir a unidade "${uNome}" para correção (a versão publicada v${verAtual} permanecerá preservada no histórico):`);
+  const motivo = prompt(`Informe o motivo para reabrir a unidade "${uNome}" para correção:`);
   if (motivo === null) return;
   try {
     const res = await gradeService.reabrirUnidadeParaCorrecao(
@@ -4921,6 +4990,15 @@ const fetchAuxiliaryData = async () => {
         selectedUnidadeId.value = allowedIds[0];
       }
     }
+    // Se for Supervisor de Posto(s) de Serviço, aplica automaticamente o escopo de posto(s)
+    const allowedPostos = scopeRes?.posto_ids || [];
+    if (scopeRes && !scopeRes.is_admin && scopeRes.nivel === 'POSTO' && allowedPostos.length > 0) {
+      if (allowedPostos.length === 1) {
+        selectedPostoId.value = allowedPostos[0];
+      } else if (selectedPostoId.value && !allowedPostos.includes(selectedPostoId.value)) {
+        selectedPostoId.value = undefined;
+      }
+    }
   } catch (error) {
     console.error('Erro ao carregar dados auxiliares:', error);
   }
@@ -4948,14 +5026,16 @@ const modalError = ref('');
 const quickFillSigla = ref('');
 const modalBodyRef = ref<HTMLElement | null>(null);
 const toastMessage = ref('');
+const toastType = ref<'success' | 'warning'>('success');
 const toastTimeout = ref<any>(null);
 
-const showToast = (msg: string) => {
+const showToast = (msg: string, type: 'success' | 'warning' = 'success') => {
   if (toastTimeout.value) clearTimeout(toastTimeout.value);
+  toastType.value = type;
   toastMessage.value = msg;
   toastTimeout.value = setTimeout(() => {
     toastMessage.value = '';
-  }, 4000);
+  }, type === 'warning' ? 7500 : 4000);
 };
 
 // Helper para formatar hora HH:mm
@@ -5048,6 +5128,12 @@ const aplicarEscalaDiasSelecionados = () => {
 
   const diasSet = new Set(selectedDiasParaPreenchimento.value);
   criarDias.value.forEach(d => {
+    if (isDomingoFeriasColaborador(d.dia)) {
+      d.legenda_sigla = '';
+      d.descricao = undefined;
+      d.is_ferias = false;
+      return;
+    }
     if (d.is_ferias || isDiaFeriasColaborador(d.dia)) {
       d.legenda_sigla = 'FE';
       d.descricao = 'Férias';
@@ -5070,6 +5156,7 @@ const criarForm = reactive({
   mes: 1,
   ano: 2026,
   status: 'Rascunho',
+  carga_horaria_informada: '' as string | number,
   observacao: ''
 });
 
@@ -5228,9 +5315,11 @@ const postosVinculadosAoColaboradorModal = computed(() => {
   const base = abertas.length > 0 ? abertas : f.lotacoes;
   const seen = new Set<number>();
   const lista: Array<{ id: number; nome: string; uorg_id: number; unidade_nome: string }> = [];
+  const allowedPostosSet = isPostoScopedManager.value ? new Set<number>(userScope.value?.posto_ids || []) : null;
   for (const l of base) {
     const pid = Number(l.posto_id || l.posto?.id || 0);
     if (!pid || seen.has(pid)) continue;
+    if (allowedPostosSet && !allowedPostosSet.has(pid)) continue;
     seen.add(pid);
     const uid = Number(l.uorg_id || l.unidade_id || criarForm.unidade_id || 0);
     const pNome =
@@ -5249,7 +5338,10 @@ const postosVinculadosAoColaboradorModal = computed(() => {
   return lista;
 });
 
+const loadingPostoModal = ref(false);
+
 const carregarGradeDoPostoNoModal = async (funcionarioId: number, unidadeId: number, postoId: number | null) => {
+  loadingPostoModal.value = true;
   try {
     const resMatrix = await gradeService.getMatrix({
       mes: Number(criarForm.mes),
@@ -5266,19 +5358,25 @@ const carregarGradeDoPostoNoModal = async (funcionarioId: number, unidadeId: num
         (!postoId || !rowPosto.posto_id || Number(rowPosto.posto_id) === Number(postoId));
       editingGradeId.value = gradePertenceAoPosto ? rowPosto.grade_id : null;
       criarForm.status = gradePertenceAoPosto ? (rowPosto.grade_status || 'Rascunho') : 'Rascunho';
+      const chSalvaPosto =
+        gradePertenceAoPosto && rowPosto.carga_horaria_informada !== null && rowPosto.carga_horaria_informada !== undefined && Number(rowPosto.carga_horaria_informada) > 0
+          ? Number(rowPosto.carga_horaria_informada)
+          : null;
+      criarForm.carga_horaria_informada = chSalvaPosto !== null ? String(chSalvaPosto) : '';
       criarForm.observacao = gradePertenceAoPosto ? (rowPosto.observacao || '') : '';
 
       const numDias = totalDiasMesCriar.value;
       const diasList: CriarDiaItem[] = [];
       for (let d = 1; d <= numDias; d++) {
-        const existingDia = rowPosto.dias.find(item => item.dia === d);
+        const existingDia = rowPosto.dias.find(item => Number(item.dia) === d);
         const emFerias = Boolean(isDiaFeriasColaborador(d));
         const sigExist = gradePertenceAoPosto ? (existingDia?.sigla || '').trim().toUpperCase() : '';
         const isSigFeriasOrf = !emFerias && (sigExist === 'FE' || sigExist === 'FERIAS' || sigExist === 'FÉRIAS');
         const isAbonoSig = sigExist === 'AB' || sigExist.startsWith('AB');
-        const siglaResolved = emFerias
+        const siglaBruta = emFerias
           ? 'FE'
           : (isSigFeriasOrf ? '' : (isAbonoSig ? 'ABONO' : (gradePertenceAoPosto ? (existingDia?.sigla || '') : '')));
+        const siglaResolved = normalizarSiglaParaSelectModal(siglaBruta);
         diasList.push({
           dia: d,
           legenda_sigla: siglaResolved,
@@ -5290,11 +5388,14 @@ const carregarGradeDoPostoNoModal = async (funcionarioId: number, unidadeId: num
     } else {
       editingGradeId.value = null;
       criarForm.status = 'Rascunho';
+      criarForm.carga_horaria_informada = '';
       criarForm.observacao = '';
       setupCriarDias();
     }
   } catch (err) {
     console.warn('Erro ao carregar grade específica do posto:', err);
+  } finally {
+    loadingPostoModal.value = false;
   }
 };
 
@@ -5333,17 +5434,35 @@ const TURNOS_PLANTONISTA_MAP: Record<string, number> = {
   MT14: 10, MT15: 10, MT17: 10, MT18: 10, MT19: 10, MT20: 10, MT21: 10,
   D: 12, SD: 12, DIA: 12, DIURNO: 12, P12D: 12, '12X36': 12, P12: 12, DA12: 12, M7: 12,
   D1: 12, D2: 12, D3: 12, D4: 12, D5: 12, D6: 12, D7: 12, D9: 12,
-  N: 12, SN: 12, NOITE: 12, NOTURNO: 12, P12N: 12, '12H': 12,
-  N1: 12, N2: 12, N3: 12, N4: 12, N5: 12, N6: 12, N7: 12, N8: 12, N9: 12,
-  FE12: 12, FE12D: 12, FE12N: 12,
+  // Plantões noturnos que cobrem 22h–05h (+1h noturna: 12h -> 13h)
+  N: 13, SN: 13, NOITE: 13, NOTURNO: 13, P12N: 13, '12H': 12,
+  N1: 13, N2: 13, N3: 13, N4: 13, N5: 13, N6: 13, N7: 13, N8: 13, N9: 13,
+  FE12: 12, FE12D: 12, FE12N: 13,
   M16: 16, PMHD16: 16, '16H': 16, FE16: 16, DA16: 16,
   PM18H7: 18, PM18H8: 18, '18H': 18, FE18: 18, DA18: 18,
   PM20H7: 20, PM20H8: 20, '20H': 20, FE20: 20,
-  PM1: 24, P24: 24, '24H': 24, FE24: 24, DN: 24, DN1: 24, DN2: 24, DN3: 24, DN4: 24, DN5: 24, DN6: 24,
+  // Plantões 24h diurno+noturno (DN* cobrem 22h–05h: 24h -> 25h)
+  PM1: 24, P24: 24, '24H': 24, FE24: 24, DN: 25, DN1: 25, DN2: 25, DN3: 25, DN4: 25, DN5: 25, DN6: 25,
   SOB: 12, SOB12: 12, SOB24: 24
 };
 
+const isVinculoRjuModal = (vinculoNome?: string | null): boolean => {
+  return (vinculoNome || '').trim().toUpperCase().includes('RJU');
+};
+
+const obterRegimeRegraModal = (chSemanal: number, vinculoNome?: string | null): 'ASSISTENCIAL_24H' | 'RJU_6H_SEG_SEX' | 'EBSERH_6H_SEG_SAB' | null => {
+  if (chSemanal === 24) return 'ASSISTENCIAL_24H';
+  if (isVinculoRjuModal(vinculoNome)) {
+    if (chSemanal === 30 || chSemanal === 36) return 'RJU_6H_SEG_SEX';
+  } else {
+    if (chSemanal === 36) return 'EBSERH_6H_SEG_SAB';
+  }
+  return null;
+};
+
 const obterHorasDiaristaModal = (siglas: Array<string | null | undefined>, chSemanal: number, escalaPadrao?: any): number => {
+  if (chSemanal === 24) return 0;
+
   const turnosDiaristas: number[] = [];
   let qtdPlantonista = 0;
   let temFeriadoOuFerias = false;
@@ -5406,17 +5525,26 @@ const obterHorasAbonoModal = (
   if (horasDiarista > 0) return horasDiarista;
 
   const freqPlantao: Record<number, number> = {};
+  const freqDiarista: Record<number, number> = {};
+  const auxDiarista = new Set(['FD', 'FD0', 'FD6', 'FD8', 'FE4', 'FE5', 'FE6', 'FE7', 'FE8']);
   for (const raw of siglas) {
     if (!raw) continue;
     const s = raw.trim().toUpperCase();
     if (s in TURNOS_PLANTONISTA_MAP) {
       const h = TURNOS_PLANTONISTA_MAP[s];
       freqPlantao[h] = (freqPlantao[h] || 0) + 1;
+    } else if (s in TURNOS_DIARISTA_MAP && !auxDiarista.has(s)) {
+      const h = TURNOS_DIARISTA_MAP[s];
+      freqDiarista[h] = (freqDiarista[h] || 0) + 1;
     }
   }
   const keys = Object.keys(freqPlantao);
   if (keys.length > 0) {
     return Number(keys.sort((a, b) => freqPlantao[Number(b)] - freqPlantao[Number(a)])[0]);
+  }
+  const keysDiarista = Object.keys(freqDiarista);
+  if (keysDiarista.length > 0) {
+    return Number(keysDiarista.sort((a, b) => freqDiarista[Number(b)] - freqDiarista[Number(a)])[0]);
   }
 
   if (escalaPadrao) {
@@ -5456,14 +5584,30 @@ const calcularHorasSigla = (
   }
 
   // Marcação de feriado (FR, FD, FD0, FER, FERIADO):
-  // Para diarista em dia de semana (seg-sex) conta como hora trabalhada; para plantonista ou fim de semana, 0h.
+  // Feriado sem turno efetivo contabiliza 0h para todos os colaboradores (a CH mensal informada já desconta feriados).
   if (['FR', 'FD', 'FD0', 'FER', 'FERIADO'].includes(s)) {
-    return (horasDiarista > 0 && isDiaUtilSemana) ? horasDiarista : 0;
+    return 0;
   }
 
-  // Férias genéricas (FE): contabiliza horasFeriasDia nos dias de semana (seg-sex)
+  // Férias genéricas (FE): contabiliza horasFeriasDia (já filtrado por dias computáveis pelo chamador)
   if (['FE', 'FERIAS', 'FÉRIAS'].includes(s)) {
-    return (isDiaUtilSemana && horasFeriasDia > 0) ? horasFeriasDia : 0;
+    return horasFeriasDia > 0 ? horasFeriasDia : 0;
+  }
+
+  // Códigos de Compensação de Horas (CH6, CH12, CH12D, CH12N, CH4, CH8, CH, AC, etc.)
+  // Todos entram no cálculo da carga horária na grade; turnos noturnos (ex: CH12N) somam +1h (12h -> 13h).
+  const matchCh = s.match(/^CH(\d+(?:\.\d+)?)([DN])?$/);
+  if (matchCh) {
+    let horasCh = parseFloat(matchCh[1]);
+    if (matchCh[2] === 'N') {
+      horasCh += 1;
+    }
+    return Math.round(horasCh * 10) / 10;
+  }
+  if (s === 'CH' || s === 'AC') {
+    if (horasAbonoDia > 0) return horasAbonoDia;
+    if (horasDiarista > 0) return horasDiarista;
+    return 0;
   }
 
   // Mapeamentos padronizados (inclui FE6, FE8, FE12, FE12D, D6, N8, MT16, etc.)
@@ -5471,8 +5615,7 @@ const calcularHorasSigla = (
   if (s in TURNOS_PLANTONISTA_MAP) return TURNOS_PLANTONISTA_MAP[s];
 
   if (
-    ['F', 'FOLGA', 'LM', 'LP', 'A', 'FJ', 'LIC', 'LMS', 'LMT', 'AF', 'AFASTAMENTO'].includes(s) ||
-    s.startsWith('CH')
+    ['F', 'FOLGA', 'LM', 'LP', 'A', 'FJ', 'LIC', 'LMS', 'LMT', 'AF', 'AFASTAMENTO'].includes(s)
   ) {
     return 0;
   }
@@ -5487,7 +5630,11 @@ const calcularHorasSigla = (
     if (minFim > minIni) {
       return Math.round((minFim - minIni) / 60);
     } else if (minFim < minIni) {
-      return Math.round((24 * 60 - minIni + minFim) / 60);
+      let hNot = (24 * 60 - minIni + minFim) / 60;
+      if (minIni <= 22 * 60 && minFim >= 5 * 60) {
+        hNot += 1;
+      }
+      return Math.round(hNot);
     } else {
       return 0;
     }
@@ -5499,6 +5646,8 @@ const calcularHorasSigla = (
 const computedHorasCriarModal = computed(() => {
   const f = selectedFuncionarioObj.value;
   const chSemanal = f?.carga_horaria || f?.cargo?.carga_horaria || 40;
+  const vinculoNome = f?.vinculo?.nome || editingRowFallback.value?.vinculo || '';
+  const regimeRegra = obterRegimeRegraModal(chSemanal, vinculoNome);
   const mes = Number(criarForm.mes);
   const ano = Number(criarForm.ano);
   const totalDias = new Date(ano, mes, 0).getDate();
@@ -5510,13 +5659,13 @@ const computedHorasCriarModal = computed(() => {
     }
   }
   const siglasModal = [...criarDias.value.map(d => d.legenda_sigla), ...siglasOutrosPostos];
-  let horasDiarista = obterHorasDiaristaModal(siglasModal, chSemanal, f?.escala);
+  let horasDiarista = regimeRegra !== null ? 0 : obterHorasDiaristaModal(siglasModal, chSemanal, f?.escala);
 
   const escalaSigla = f?.escala?.sigla?.toUpperCase() || '';
   const escalaCodigo = f?.escala?.codigo?.toUpperCase() || '';
   const temPlantaoModal = siglasModal.some(raw => raw && raw.trim().toUpperCase() in TURNOS_PLANTONISTA_MAP);
 
-  const isDiarista = (
+  const isDiarista = regimeRegra !== null ? false : (
     horasDiarista > 0 ||
     (!temPlantaoModal && (
       (f?.escala && !f?.escala?.apenas_assistenciais) ||
@@ -5529,40 +5678,54 @@ const computedHorasCriarModal = computed(() => {
   }
 
   const feriados = feriadosMesCriarMap.value;
+  const feriadosOficiais = feriadosOficiaisMesCriarSet.value;
   let horasEscaladas = 0;
   const horasPorDia: Record<number, number> = {};
   const temAlgumDiaPreenchido = siglasModal.some(raw => raw && raw.trim() !== '');
-  const temFeriasModal = siglasModal.some(raw => raw && ['FE', 'FERIAS', 'FÉRIAS'].includes(raw.trim().toUpperCase()));
-  const horasFeriasPadrao = chSemanal === 24
-    ? Math.round((chSemanal / 5) * 10) / 10
-    : (horasDiarista > 0 ? horasDiarista : Math.round((chSemanal / 5) * 10) / 10);
+  const horasFeriasPadrao = regimeRegra === 'ASSISTENCIAL_24H'
+    ? 4
+    : (regimeRegra === 'EBSERH_6H_SEG_SAB' || regimeRegra === 'RJU_6H_SEG_SEX'
+        ? 6
+        : (horasDiarista > 0 ? horasDiarista : Math.round((chSemanal / 5) * 10) / 10));
   const horasAbonoPadrao = obterHorasAbonoModal(siglasModal, chSemanal, horasDiarista, f?.escala);
 
   let horasPostoAtual = 0;
   let horasOutrosPostos = 0;
   criarDias.value.forEach(d => {
     const diaNum = Number(d.dia);
-    const isWk = isWeekendInMes(diaNum, mes, ano);
-    const isFer = !!feriados[diaNum];
+    const dayOfWeek = new Date(ano, mes - 1, diaNum).getDay(); // 0=Dom, 1=Seg .. 6=Sáb
+    const isDomingo = dayOfWeek === 0;
+    const isWk = dayOfWeek === 0 || dayOfWeek === 6;
+    const isFerOficial = feriadosOficiais.has(diaNum);
     const isDiaUtilSemana = !isWk;
-    const horasFeriasDia = isDiaUtilSemana ? horasFeriasPadrao : 0;
+    let horasFeriasDia = 0;
+    if (regimeRegra === 'ASSISTENCIAL_24H') {
+      horasFeriasDia = (!isDomingo && !isFerOficial) ? 4 : 0;
+    } else if (regimeRegra === 'EBSERH_6H_SEG_SAB') {
+      horasFeriasDia = (!isDomingo && !isFerOficial) ? 6 : 0;
+    } else if (regimeRegra === 'RJU_6H_SEG_SEX') {
+      horasFeriasDia = (!isWk && !isFerOficial) ? 6 : 0;
+    } else {
+      horasFeriasDia = isDiaUtilSemana ? horasFeriasPadrao : 0;
+    }
+    const siglaAtualUpper = (d.legenda_sigla || '').trim().toUpperCase();
+    const isDiaFeriasAtual = ['FE', 'FERIAS', 'FÉRIAS'].includes(siglaAtualUpper);
     const outrasNoDia = getOutrasAlocacoesDiaModal(diaNum);
     let hOutrasDia = 0;
-    for (const oa of outrasNoDia) {
-      if (oa?.sigla) {
-        hOutrasDia += calcularHorasSigla(oa.sigla, horasDiarista, horasFeriasDia, isDiaUtilSemana, horasAbonoPadrao);
+    if (!isDiaFeriasAtual) {
+      for (const oa of outrasNoDia) {
+        const oaSigUpper = (oa?.sigla || '').trim().toUpperCase();
+        if (oa?.sigla && !['FE', 'FERIAS', 'FÉRIAS'].includes(oaSigUpper)) {
+          hOutrasDia += calcularHorasSigla(oa.sigla, horasDiarista, horasFeriasDia, isDiaUtilSemana, horasAbonoPadrao);
+        }
       }
     }
     horasOutrosPostos += hOutrasDia;
 
     const siglaEfetiva = (d.legenda_sigla && d.legenda_sigla.trim() !== '')
       ? d.legenda_sigla
-      : (hOutrasDia === 0 && isDiarista && isFer && isDiaUtilSemana && temAlgumDiaPreenchido ? 'FR' : '');
-    const sUpper = siglaEfetiva.trim().toUpperCase();
-    const horasDiaristaDia = (['FR', 'FD', 'FD0', 'FER', 'FERIADO'].includes(sUpper) && chSemanal === 24 && temFeriasModal)
-      ? horasFeriasPadrao
-      : horasDiarista;
-    const h = calcularHorasSigla(siglaEfetiva, horasDiaristaDia, horasFeriasDia, isDiaUtilSemana, horasAbonoPadrao);
+      : (hOutrasDia === 0 && isDiarista && isFerOficial && isDiaUtilSemana && temAlgumDiaPreenchido ? 'FR' : '');
+    const h = calcularHorasSigla(siglaEfetiva, horasDiarista, horasFeriasDia, isDiaUtilSemana, horasAbonoPadrao);
     horasPostoAtual += h;
     horasEscaladas += (h + hOutrasDia);
     horasPorDia[diaNum] = h + hOutrasDia;
@@ -5572,30 +5735,63 @@ const computedHorasCriarModal = computed(() => {
   horasEscaladas = Math.round(horasEscaladas * 10) / 10;
 
   let diasUteis = 0;
+  let diasSegSabSemFer = 0;
+  let diasSegSexSemFer = 0;
   for (let d = 1; d <= totalDias; d++) {
-    const isWk = isWeekendInMes(d, mes, ano);
+    const dayOfWeek = new Date(ano, mes - 1, d).getDay();
+    const isDomingo = dayOfWeek === 0;
+    const isWk = dayOfWeek === 0 || dayOfWeek === 6;
     const isFer = !!feriados[d];
+    const isFerOficial = feriadosOficiais.has(d);
     const trabalhouNoFeriado = (horasPorDia[d] || 0) > 0;
+    if (!isDomingo && !isFerOficial) {
+      diasSegSabSemFer++;
+    }
+    if (!isWk && !isFerOficial) {
+      diasSegSexSemFer++;
+    }
     if (!isWk && (isDiarista || !isFer || trabalhouNoFeriado)) {
       diasUteis++;
     }
   }
 
-  let tetoMensal = 0;
-  if (isDiarista) {
-    tetoMensal = Math.round(diasUteis * (chSemanal / 5.0) * 10) / 10;
-  } else {
-    tetoMensal = Math.round(((chSemanal * totalDias) / 7.0) * 10) / 10;
+  let cargaSugeridaRegra = 0;
+  let cargaSugeridaDescricao = '';
+  if (f) {
+    if (regimeRegra === 'ASSISTENCIAL_24H') {
+      cargaSugeridaRegra = Math.round(diasSegSabSemFer * 4.0 * 10) / 10;
+      cargaSugeridaDescricao = `Regra 24h (${diasSegSabSemFer}d seg–sáb sem dom/feriados × 4h = ${cargaSugeridaRegra}h)`;
+    } else if (regimeRegra === 'EBSERH_6H_SEG_SAB') {
+      cargaSugeridaRegra = Math.round(diasSegSabSemFer * 6.0 * 10) / 10;
+      cargaSugeridaDescricao = `Regra EBSERH 36h (${diasSegSabSemFer}d seg–sáb sem dom/feriados × 6h = ${cargaSugeridaRegra}h)`;
+    } else if (regimeRegra === 'RJU_6H_SEG_SEX') {
+      cargaSugeridaRegra = Math.round(diasSegSexSemFer * 6.0 * 10) / 10;
+      cargaSugeridaDescricao = `Regra RJU 6h (${diasSegSexSemFer}d seg–sex sem sáb/dom/feriados × 6h = ${cargaSugeridaRegra}h)`;
+    } else if (isDiarista) {
+      cargaSugeridaRegra = Math.round(diasUteis * (chSemanal / 5.0) * 10) / 10;
+      cargaSugeridaDescricao = `Regra Diarista ${chSemanal}h (${diasUteis}d úteis × ${Math.round((chSemanal / 5.0) * 10) / 10}h = ${cargaSugeridaRegra}h)`;
+    } else {
+      cargaSugeridaRegra = Math.round(((chSemanal * totalDias) / 7.0) * 10) / 10;
+      cargaSugeridaDescricao = `Regra ${chSemanal}h/sem (${cargaSugeridaRegra}h no mês)`;
+    }
   }
 
-  const ultrapassou = horasEscaladas > tetoMensal;
-  const horasExcedentes = Math.max(0, Math.round((horasEscaladas - tetoMensal) * 10) / 10);
-  const saldoRestante = Math.max(0, Math.round((tetoMensal - horasEscaladas) * 10) / 10);
-  const porcentagemAlocada = tetoMensal > 0 ? Math.min(100, Math.round((horasEscaladas / tetoMensal) * 100)) : 0;
+  const chInfRaw = String(criarForm.carga_horaria_informada ?? '').replace(',', '.').trim();
+  const chInfParsed = Number(chInfRaw);
+  const usandoCargaInformada = Boolean(chInfRaw && !Number.isNaN(chInfParsed) && chInfParsed > 0);
+  const tetoMensal = usandoCargaInformada ? Math.round(chInfParsed * 10) / 10 : 0;
+
+  const ultrapassou = usandoCargaInformada && horasEscaladas > tetoMensal;
+  const horasExcedentes = usandoCargaInformada ? Math.max(0, Math.round((horasEscaladas - tetoMensal) * 10) / 10) : 0;
+  const saldoRestante = usandoCargaInformada ? Math.max(0, Math.round((tetoMensal - horasEscaladas) * 10) / 10) : 0;
+  const porcentagemAlocada = (usandoCargaInformada && tetoMensal > 0) ? Math.min(100, Math.round((horasEscaladas / tetoMensal) * 100)) : 0;
 
   return {
     chSemanal,
     tetoMensal,
+    usandoCargaInformada,
+    cargaSugeridaRegra,
+    cargaSugeridaDescricao,
     horasEscaladas,
     horasPostoAtual,
     horasOutrosPostos,
@@ -5633,7 +5829,7 @@ const periodosFeriasMesCriar = computed(() => {
   });
 });
 
-const isDiaFeriasColaborador = (dia: number): boolean => {
+const isDiaNoPeriodoFeriasBruto = (dia: number): boolean => {
   const funcId = Number(criarForm.funcionario_id);
   if (!funcId) return false;
 
@@ -5661,6 +5857,20 @@ const isDiaFeriasColaborador = (dia: number): boolean => {
   }
 
   return false;
+};
+
+const isDomingoNoMesCriar = (dia: number): boolean => {
+  return new Date(Number(criarForm.ano), Number(criarForm.mes) - 1, dia).getDay() === 0;
+};
+
+const isDomingoFeriasColaborador = (dia: number): boolean => {
+  return isDomingoNoMesCriar(dia) && isDiaNoPeriodoFeriasBruto(dia);
+};
+
+// Retorna true apenas nos dias de férias que recebem marcação 'FE' (não marca 'FE' no domingo)
+const isDiaFeriasColaborador = (dia: number): boolean => {
+  if (isDomingoNoMesCriar(dia)) return false;
+  return isDiaNoPeriodoFeriasBruto(dia);
 };
 
 const aplicarFeriasNosDiasCriar = () => {
@@ -5753,11 +5963,14 @@ const openCriarModal = () => {
   editingGradeId.value = null;
   editingRowFallback.value = null;
   criarForm.funcionario_id = 0;
-  criarForm.unidade_id = selectedUnidadeId.value || (unidades.value[0]?.id || 1);
-  criarForm.posto_id = selectedPostoId.value ? Number(selectedPostoId.value) : null;
+  criarForm.unidade_id = selectedUnidadeId.value || (unidadesDisponiveis.value[0]?.id || unidades.value[0]?.id || 1);
+  criarForm.posto_id = selectedPostoId.value
+    ? Number(selectedPostoId.value)
+    : (isPostoScopedManager.value && userScope.value?.posto_ids?.length ? Number(userScope.value.posto_ids[0]) : null);
   criarForm.mes = selectedMes.value;
   criarForm.ano = selectedAno.value;
   criarForm.status = 'Rascunho';
+  criarForm.carga_horaria_informada = '';
   criarForm.observacao = '';
 
   setupCriarDias();
@@ -5772,7 +5985,7 @@ const openEditarGrade = async (row: ColaboradorGradeRow) => {
   criarForm.funcionario_id = Number(row.funcionario_id);
   
   // Garantir que a unidade corresponda à da linha clicada ou à UORG selecionada na tela
-  const unidId = row.unidade_id ? Number(row.unidade_id) : (selectedUnidadeId.value || (unidades.value[0]?.id || 1));
+  const unidId = row.unidade_id ? Number(row.unidade_id) : (selectedUnidadeId.value || (unidadesDisponiveis.value[0]?.id || unidades.value[0]?.id || 1));
   criarForm.unidade_id = unidId;
 
   // Garantir resolução do posto de serviço a partir do filtro de posto ativo na tela, da grade ou da lotação
@@ -5788,6 +6001,10 @@ const openEditarGrade = async (row: ColaboradorGradeRow) => {
   criarForm.mes = selectedMes.value;
   criarForm.ano = selectedAno.value;
   criarForm.status = row.grade_status || 'Rascunho';
+  criarForm.carga_horaria_informada =
+    row.carga_horaria_informada !== null && row.carga_horaria_informada !== undefined
+      ? String(row.carga_horaria_informada)
+      : '';
   criarForm.observacao = row.observacao || '';
 
   // Buscar dados completos e atualizados do funcionário pela API se disponível
@@ -5805,10 +6022,21 @@ const openEditarGrade = async (row: ColaboradorGradeRow) => {
     console.warn('Não foi possível buscar dados adicionais do funcionário:', e);
   }
 
+  // Garantir que o posto selecionado exista no combo do colaborador (quando possuir postos vinculados)
+  if (postosVinculadosAoColaboradorModal.value.length > 0) {
+    const postoMatch = postosVinculadosAoColaboradorModal.value.find(p => Number(p.id) === Number(criarForm.posto_id));
+    if (!postoMatch) {
+      criarForm.posto_id = postosVinculadosAoColaboradorModal.value[0].id;
+      if (postosVinculadosAoColaboradorModal.value[0].uorg_id) {
+        criarForm.unidade_id = postosVinculadosAoColaboradorModal.value[0].uorg_id;
+      }
+    }
+  }
+
   // Carrega especificamente a grade do posto selecionado (ou deixa em branco para inclusão naquele posto caso ainda não tenha grade nele, sem misturar nem apagar outros postos)
   await carregarGradeDoPostoNoModal(
     Number(row.funcionario_id),
-    Number(unidId),
+    Number(criarForm.unidade_id),
     criarForm.posto_id ? Number(criarForm.posto_id) : null
   );
   showCriarModal.value = true;
@@ -5836,6 +6064,12 @@ const applyQuickFill = (mode: 'weekdays' | 'all') => {
   }
   const feriados = feriadosMesCriarMap.value;
   criarDias.value.forEach(d => {
+    if (isDomingoFeriasColaborador(d.dia)) {
+      d.legenda_sigla = '';
+      d.descricao = undefined;
+      d.is_ferias = false;
+      return;
+    }
     if (d.is_ferias || isDiaFeriasColaborador(d.dia)) {
       d.legenda_sigla = 'FE';
       d.descricao = 'Férias';
@@ -5843,7 +6077,7 @@ const applyQuickFill = (mode: 'weekdays' | 'all') => {
       return;
     }
     const isWk = isWeekendInMes(d.dia, criarForm.mes, criarForm.ano);
-    const isFeriado = !!feriados[d.dia];
+    const isFeriado = feriadosOficiaisMesCriarSet.value.has(d.dia);
 
     if (mode === 'all') {
       d.legenda_sigla = quickFillSigla.value;
@@ -5868,6 +6102,12 @@ const applyQuickFill = (mode: 'weekdays' | 'all') => {
 
 const clearAllDias = () => {
   criarDias.value.forEach(d => {
+    if (isDomingoFeriasColaborador(d.dia)) {
+      d.legenda_sigla = '';
+      d.descricao = undefined;
+      d.is_ferias = false;
+      return;
+    }
     if (d.is_ferias || isDiaFeriasColaborador(d.dia)) {
       d.legenda_sigla = 'FE';
       d.descricao = 'Férias';
@@ -5895,6 +6135,17 @@ const saveCriarGrade = async () => {
     return;
   }
 
+  const chInformadaRaw = String(criarForm.carga_horaria_informada ?? '').replace(',', '.').trim();
+  const chInformadaNum = Number(chInformadaRaw);
+  if (!chInformadaRaw || Number.isNaN(chInformadaNum) || chInformadaNum <= 0) {
+    modalError.value = 'Informe a Carga Horária mensal do colaborador (valor maior que zero) antes de salvar a escala.';
+    if (modalBodyRef.value) {
+      modalBodyRef.value.scrollTop = 0;
+    }
+    return;
+  }
+  const chInformadaFinal = Math.round(chInformadaNum * 10) / 10;
+
   // Validar que nenhum dia compreendido no período de férias vigente recebeu outra escala diferente de 'FE'
   const diaConflitoFerias = criarDias.value.find(d => {
     if (!isDiaFeriasColaborador(d.dia)) return false;
@@ -5911,6 +6162,12 @@ const saveCriarGrade = async () => {
 
   // Garantir 'FE' em todos os dias compreendidos no período de férias vigente
   criarDias.value.forEach(d => {
+    if (isDomingoFeriasColaborador(d.dia)) {
+      d.legenda_sigla = '';
+      d.descricao = undefined;
+      d.is_ferias = false;
+      return;
+    }
     if (d.is_ferias || isDiaFeriasColaborador(d.dia)) {
       d.legenda_sigla = 'FE';
       d.descricao = 'Férias';
@@ -5918,29 +6175,13 @@ const saveCriarGrade = async () => {
     }
   });
 
-  if (computedHorasCriarModal.value.ultrapassou && !authStore.isAdmin) {
-    modalError.value = `Atenção: A escala atual totaliza ${computedHorasCriarModal.value.horasEscaladas}h e ultrapassa a carga horária contratual mensal permitida (${computedHorasCriarModal.value.tetoMensal}h). Reduza os turnos antes de salvar.`;
-    if (modalBodyRef.value) {
-      modalBodyRef.value.scrollTop = 0;
-    }
-    return;
-  }
-
-  // Bloquear envio para aprovação (status != 'Rascunho') caso haja divergência de carga horária sem justificativa
-  const isSendingForApproval = [
-    'Enviada', 'Enviada_Superior', 'Aguardando_Revisao',
-    'Em_Revisao', 'Aguardando_DIVGP', 'Em_Analise_DIVGP',
-    'Aprovada', 'Publicada'
-  ].includes(criarForm.status);
-  const toleranciaDeficit = computedHorasCriarModal.value.isDiarista ? 1.0 : 12.0;
-  const hasJustificativa = Boolean(criarForm.observacao && criarForm.observacao.trim().length >= 3);
-  if (isSendingForApproval && computedHorasCriarModal.value.saldoRestante > toleranciaDeficit && !hasJustificativa) {
-    modalError.value = `Divergência de carga horária não justificada: a escala possui ${computedHorasCriarModal.value.horasEscaladas}h planejadas para uma carga contratual mensal de ${computedHorasCriarModal.value.tetoMensal}h (faltam ${computedHorasCriarModal.value.saldoRestante}h). Complete os turnos ou informe uma justificativa no campo 'Observações' antes de enviar para aprovação.`;
-    if (modalBodyRef.value) {
-      modalBodyRef.value.scrollTop = 0;
-    }
-    return;
-  }
+  // Comparação da carga horária calculada (soma dos dias) com a carga horária informada:
+  // salva normalmente e informa ao usuário em caso de divergência.
+  const horasEscaladasSnap = computedHorasCriarModal.value.horasEscaladas;
+  const excedenteSnap = Math.max(0, Math.round((horasEscaladasSnap - chInformadaFinal) * 10) / 10);
+  const saldoSnap = Math.max(0, Math.round((chInformadaFinal - horasEscaladasSnap) * 10) / 10);
+  const possuiExcedenteCH = excedenteSnap > 0;
+  const possuiDeficitCH = saldoSnap > 0;
 
   saving.value = true;
 
@@ -5961,11 +6202,24 @@ const saveCriarGrade = async () => {
       await gradeService.updateGrade(Number(editingGradeId.value), {
         posto_id: criarForm.posto_id ? Number(criarForm.posto_id) : null,
         status: criarForm.status,
+        carga_horaria_informada: chInformadaFinal,
         observacao: criarForm.observacao,
-        permitir_excedente: authStore.isAdmin && computedHorasCriarModal.value.ultrapassou,
+        permitir_excedente: true,
         dias: diasPayload
       });
-      showToast('Escala atualizada com sucesso!');
+      if (possuiExcedenteCH) {
+        showToast(
+          `Escala atualizada! Aviso: carga horária calculada (${horasEscaladasSnap}h) excede a informada (${chInformadaFinal}h) em +${excedenteSnap}h.`,
+          'warning'
+        );
+      } else if (possuiDeficitCH) {
+        showToast(
+          `Escala atualizada! Aviso: divergência de carga horária (${horasEscaladasSnap}h calculadas para ${chInformadaFinal}h informadas — faltam ${saldoSnap}h).`,
+          'warning'
+        );
+      } else {
+        showToast('Escala atualizada com sucesso!');
+      }
     } else {
       await gradeService.createGrade({
         funcionario_id: Number(criarForm.funcionario_id),
@@ -5974,11 +6228,24 @@ const saveCriarGrade = async () => {
         mes: savedMes,
         ano: savedAno,
         status: criarForm.status,
+        carga_horaria_informada: chInformadaFinal,
         observacao: criarForm.observacao,
-        permitir_excedente: authStore.isAdmin && computedHorasCriarModal.value.ultrapassou,
+        permitir_excedente: true,
         dias: diasPayload
       });
-      showToast('Nova escala salva com sucesso!');
+      if (possuiExcedenteCH) {
+        showToast(
+          `Nova escala salva! Aviso: carga horária calculada (${horasEscaladasSnap}h) excede a informada (${chInformadaFinal}h) em +${excedenteSnap}h.`,
+          'warning'
+        );
+      } else if (possuiDeficitCH) {
+        showToast(
+          `Nova escala salva! Aviso: divergência de carga horária (${horasEscaladasSnap}h calculadas para ${chInformadaFinal}h informadas — faltam ${saldoSnap}h).`,
+          'warning'
+        );
+      } else {
+        showToast('Nova escala salva com sucesso!');
+      }
     }
 
     // Sincroniza a tela principal com a unidade, mês e ano da escala recém-salva
@@ -6138,10 +6405,10 @@ const postosDaUnidadeAlvo = computed(() => {
 const openCopiarModal = async () => {
   copiarError.value = '';
   searchDestinoNome.value = '';
-  copiarForm.source_unidade_id = selectedUnidadeId.value || (unidades.value[0]?.id || 1);
+  copiarForm.source_unidade_id = selectedUnidadeId.value || (unidadesDisponiveis.value[0]?.id || unidades.value[0]?.id || 1);
   copiarForm.source_mes = selectedMes.value;
   copiarForm.source_ano = selectedAno.value;
-  copiarForm.target_unidade_id = selectedUnidadeId.value || (unidades.value[0]?.id || 1);
+  copiarForm.target_unidade_id = selectedUnidadeId.value || (unidadesDisponiveis.value[0]?.id || unidades.value[0]?.id || 1);
   copiarForm.target_posto_id = selectedPostoId.value ? Number(selectedPostoId.value) : null;
 
   // Próximo mês por padrão

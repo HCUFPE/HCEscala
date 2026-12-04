@@ -42,22 +42,22 @@
           <span class="font-semibold">Consulta Pública</span>
         </router-link>
 
-        <router-link to="/legendas" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
+        <router-link v-if="authStore.isDivgp" to="/legendas" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
           <TagIcon class="h-6 w-6" />
           <span>Legendas</span>
         </router-link>
 
-        <router-link to="/escalas" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
+        <router-link v-if="authStore.isDivgp" to="/escalas" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
           <ClockIcon class="h-6 w-6" />
           <span>Códigos de Escala</span>
         </router-link>
 
-        <router-link to="/cargos" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
+        <router-link v-if="authStore.isDivgp" to="/cargos" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
           <BriefcaseIcon class="h-6 w-6" />
           <span>Cargos</span>
         </router-link>
 
-        <router-link to="/vinculos" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
+        <router-link v-if="authStore.isDivgp" to="/vinculos" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
           <IdentificationIcon class="h-6 w-6" />
           <span>Vínculos</span>
         </router-link>
@@ -69,30 +69,33 @@
 
         <router-link to="/funcionarios" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
           <UserGroupIcon class="h-6 w-6" />
-          <span>Funcionários</span>
+          <span>Colaboradores</span>
         </router-link>
 
-        <router-link to="/feriados" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
+        <router-link v-if="authStore.isDivgp" to="/feriados" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
           <CalendarDaysIcon class="h-6 w-6" />
           <span>Feriados</span>
         </router-link>
 
-        <div class="px-4 my-3">
-          <div class="border-t border-white border-opacity-10"></div>
-        </div>
+        <!-- Menu Exclusivo DIVGP / Administrador -->
+        <template v-if="authStore.isDivgp">
+          <div class="px-4 my-3">
+            <div class="border-t border-white border-opacity-10"></div>
+          </div>
 
-        <router-link to="/painel-divgp" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-purple-900/60 hover:text-white text-purple-200">
-          <BuildingLibraryIcon class="h-6 w-6 text-purple-300" />
-          <span class="font-bold">Painel DIVGP</span>
-        </router-link>
+          <router-link to="/painel-divgp" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-purple-900/60 hover:text-white text-purple-200">
+            <BuildingLibraryIcon class="h-6 w-6 text-purple-300" />
+            <span class="font-bold">Painel DIVGP</span>
+          </router-link>
 
-        <router-link to="/gerentes" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
-          <ShieldCheckIcon class="h-6 w-6" />
-          <span>Gerentes</span>
-        </router-link>
+          <router-link to="/gerentes" class="flex items-center space-x-2 py-2.5 px-4 rounded transition duration-200 hover:bg-paper-active-link hover:text-white">
+            <ShieldCheckIcon class="h-6 w-6" />
+            <span>Gerentes</span>
+          </router-link>
+        </template>
 
         <!-- Menu Exclusivo do Administrador -->
-        <template v-if="authStore.isAdmin">
+        <template v-if="authStore.isSystemAdmin">
           <div class="px-4 my-3">
             <div class="border-t border-white border-opacity-10"></div>
           </div>

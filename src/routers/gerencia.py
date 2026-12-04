@@ -17,18 +17,24 @@ router = APIRouter(
 
 security = HTTPBearer()
 
-async def get_current_user_info(credentials: HTTPAuthorizationCredentials = Security(security)):
+async def get_current_user_info(
+    credentials: HTTPAuthorizationCredentials = Security(security),
+    session: AsyncSession = Depends(get_app_db_session)
+):
     token = credentials.credentials
     payload = auth_handler.decode_token(token)
-    username = payload.get("sub") or payload.get("username")
-    groups = payload.get("groups", [])
-    is_admin = (
-        "GLO-SEC-HCPE-SETISD" in groups 
-        or "DIVGP" in groups
-        or "DIGP" in groups
-        or username in ["admin", "root"]
-    )
-    return {"username": username, "groups": groups, "is_admin": is_admin}
+    username = payload.get("sub") or payload.get("username") or ""
+    groups = payload.get("groups", []) or []
+    scope = await GerenciaController.get_my_scope(session, username, groups)
+    is_admin = bool(scope.get("is_admin") or scope.get("nivel") in ("DIVGP_ADMIN", "DIGP_ADMIN"))
+    is_system_admin = bool(scope.get("is_system_admin"))
+    return {
+        "username": username,
+        "groups": groups,
+        "is_admin": is_admin,
+        "is_system_admin": is_system_admin,
+        "nivel": scope.get("nivel")
+    }
 
 # Pydantic Schemas
 class UorgSimple(BaseModel):
@@ -115,6 +121,8 @@ async def list_gerencias(
     """
     Lista todas as atribuições de gerência (Restrito a DIVGP / Administradores).
     """
+    if not user_info.get("is_admin"):
+        raise HTTPException(status_code=403, detail="Acesso restrito à DIVGP e Administradores do sistema.")
     return await GerenciaController.get_all(session, nivel, uorg_id, apenas_ativos)
 
 @router.get("/{id}", response_model=GerenciaResponse)
@@ -123,6 +131,8 @@ async def get_gerencia(
     session: AsyncSession = Depends(get_app_db_session),
     user_info: dict = Depends(get_current_user_info)
 ):
+    if not user_info.get("is_admin"):
+        raise HTTPException(status_code=403, detail="Acesso restrito à DIVGP e Administradores do sistema.")
     return await GerenciaController.get_by_id(session, id)
 
 @router.post("", response_model=GerenciaResponse)

@@ -1,5 +1,5 @@
 from typing import List, Dict, Any, Optional
-from datetime import date
+from datetime import date, datetime
 import calendar
 from sqlalchemy import select, and_, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,8 +8,9 @@ from sqlalchemy.orm import selectinload
 from src.models.uorg import Uorg
 from src.models.funcionario import Funcionario
 from src.models.funcionario_lotacao import FuncionarioLotacao
-from src.models.grade import Grade, UnidadePublicacaoVersao
+from src.models.grade import Grade
 from src.models.cargo import Cargo
+from src.models.feriado import Feriado
 
 class DivgpProvider:
     @staticmethod
@@ -79,22 +80,6 @@ class DivgpProvider:
             if target_id:
                 grades_por_uorg.setdefault(target_id, []).append(g)
 
-        # 3.1 Buscar histórico de versões publicadas por unidade no mês/ano
-        stmt_versoes = (
-            select(UnidadePublicacaoVersao)
-            .where(
-                and_(
-                    UnidadePublicacaoVersao.mes == mes,
-                    UnidadePublicacaoVersao.ano == ano
-                )
-            )
-            .order_by(UnidadePublicacaoVersao.versao.desc(), UnidadePublicacaoVersao.id.desc())
-        )
-        res_versoes = await session.execute(stmt_versoes)
-        versoes_por_uorg: Dict[int, List[UnidadePublicacaoVersao]] = {}
-        for v_item in res_versoes.scalars().all():
-            versoes_por_uorg.setdefault(v_item.uorg_id, []).append(v_item)
-
         # 4. Consolidar métricas por UORG
         detalhes_unidades = []
         total_colab_hospital = 0
@@ -146,32 +131,24 @@ class DivgpProvider:
 
             uorg_pai_nome = u.uorg_pai.nome if u.uorg_pai else "Nível Raiz"
 
-            versoes_unid = versoes_por_uorg.get(u.id, [])
-            ultima_versao_obj = versoes_unid[0] if versoes_unid else None
-
-            # Caso haja escalas publicadas antigas antes da tabela de versões, extrai data/autor das próprias grades
             grades_publicadas_unid = [g for g in grades_unid if g.status == "Publicada"]
-            fallback_pub_por = next((g.publicado_por or g.login for g in grades_publicadas_unid if (g.publicado_por or g.login)), None)
-            fallback_data_pub = max(
-                (g.data_publicacao or g.data_alteracao for g in grades_publicadas_unid if (g.data_publicacao or g.data_alteracao)),
+            grade_pub_mais_recente = max(
+                grades_publicadas_unid,
+                key=lambda g: g.data_publicacao or g.data_alteracao or datetime.min,
                 default=None
             )
-
-            versao_atual = ultima_versao_obj.versao if ultima_versao_obj else (1 if total_pub > 0 else 0)
-            total_versoes = len(versoes_unid) if versoes_unid else (1 if total_pub > 0 else 0)
-            ultima_data_pub_str = (
-                ultima_versao_obj.data_publicacao.isoformat()
-                if (ultima_versao_obj and ultima_versao_obj.data_publicacao)
-                else (fallback_data_pub.isoformat() if fallback_data_pub else None)
-            )
             ultimo_pub_por_str = (
-                ultima_versao_obj.publicado_por
-                if ultima_versao_obj
-                else fallback_pub_por
+                (grade_pub_mais_recente.publicado_por or grade_pub_mais_recente.login)
+                if grade_pub_mais_recente
+                else None
             )
+            ultima_data_dt = (
+                (grade_pub_mais_recente.data_publicacao or grade_pub_mais_recente.data_alteracao)
+                if grade_pub_mais_recente
+                else None
+            )
+            ultima_data_pub_str = ultima_data_dt.isoformat() if ultima_data_dt else None
             unidade_publicada = total_pub > 0
-            is_republicada = versao_atual > 1
-            permite_republicacao = (versao_atual >= 1) and (total_pend > 0 or total_pub > 0)
 
             detalhes_unidades.append({
                 "uorg_id": u.id,
@@ -190,10 +167,10 @@ class DivgpProvider:
                 "percentual_conclusao": pct,
                 "status_homologacao": status_homolog,
                 "unidade_publicada": unidade_publicada,
-                "versao_publicada": versao_atual,
-                "total_versoes_publicadas": total_versoes,
-                "is_republicada": is_republicada,
-                "permite_republicacao": permite_republicacao,
+                "versao_publicada": 0,
+                "total_versoes_publicadas": 0,
+                "is_republicada": False,
+                "permite_republicacao": False,
                 "ultima_data_publicacao": ultima_data_pub_str,
                 "ultimo_publicado_por": ultimo_pub_por_str
             })
@@ -238,6 +215,7 @@ class DivgpProvider:
             .options(
                 selectinload(FuncionarioLotacao.funcionario).selectinload(Funcionario.cargo),
                 selectinload(FuncionarioLotacao.funcionario).selectinload(Funcionario.escala),
+                selectinload(FuncionarioLotacao.funcionario).selectinload(Funcionario.vinculo),
                 selectinload(FuncionarioLotacao.uorg).selectinload(Uorg.uorg_pai),
                 selectinload(FuncionarioLotacao.posto)
             )
@@ -341,6 +319,7 @@ class DivgpProvider:
             .options(
                 selectinload(FuncionarioLotacao.funcionario).selectinload(Funcionario.cargo),
                 selectinload(FuncionarioLotacao.funcionario).selectinload(Funcionario.escala),
+                selectinload(FuncionarioLotacao.funcionario).selectinload(Funcionario.vinculo),
                 selectinload(FuncionarioLotacao.uorg).selectinload(Uorg.uorg_pai),
                 selectinload(FuncionarioLotacao.posto)
             )
@@ -372,6 +351,26 @@ class DivgpProvider:
         )
         res_grades = await session.execute(stmt_grades)
         todas_grades = res_grades.scalars().all()
+
+        # 2.1 Buscar feriados oficiais do mês/ano para cálculo da carga horária mensal (ex: 24h seg-sáb 4h)
+        stmt_feriados = select(Feriado).where(
+            and_(
+                Feriado.data >= start_of_month,
+                Feriado.data <= end_of_month
+            )
+        )
+        res_feriados = await session.execute(stmt_feriados)
+        feriados_mes = res_feriados.scalars().all()
+        feriados_oficiais_dias = {
+            f.data.day
+            for f in feriados_mes
+            if GradeProvider.is_feriado_oficial(f.tipo, f.nome)
+        }
+        dias_computaveis_24h = GradeProvider.calcular_dias_computaveis_24h(
+            ano=ano,
+            mes=mes,
+            feriados_oficiais_dias=feriados_oficiais_dias
+        )
 
         grades_map: Dict[tuple, Grade] = {}
         for g in todas_grades:
@@ -426,62 +425,101 @@ class DivgpProvider:
 
             # Cálculos de Carga Horária
             carga_semanal = getattr(f, "carga_horaria", None) or 40
+            vinculo_nome = f.vinculo.nome if getattr(f, "vinculo", None) else None
+            regime_regra = GradeProvider.obter_regime_regra_mensal(carga_semanal, vinculo_nome)
             escala_sigla = (f.escala.sigla.upper() if f.escala and f.escala.sigla else "")
             escala_codigo = (f.escala.codigo.upper() if f.escala and f.escala.codigo else "")
             is_diarista = (
-                (f.escala and not f.escala.apenas_assistenciais)
-                or any(term in escala_sigla for term in ["DIARISTA", "5X2", "ADM", "SEG-SEX", "40H", "30H", "20H"])
-                or ("DIARISTA" in escala_codigo)
+                False if regime_regra is not None else (
+                    (f.escala and not f.escala.apenas_assistenciais)
+                    or any(term in escala_sigla for term in ["DIARISTA", "5X2", "ADM", "SEG-SEX", "40H", "30H", "20H"])
+                    or ("DIARISTA" in escala_codigo)
+                )
             )
             dias_uteis = sum(1 for dia_i in range(1, last_day + 1) if date(ano, mes, dia_i).weekday() < 5)
             total_horas = 0.0
             if grade and grade.dias:
                 siglas_grade = [d.legenda_sigla for d in grade.dias if d.legenda_sigla]
-                horas_diarista = GradeProvider.obter_horas_diarista_colaborador(
-                    siglas_grade,
-                    escala_sigla,
-                    carga_semanal
-                )
-                if horas_diarista > 0:
-                    is_diarista = True
-                elif any((s or "").strip().upper() in GradeProvider.TURNOS_PLANTONISTA_MAP for s in siglas_grade):
+                if regime_regra is not None:
+                    horas_diarista = 0.0
                     is_diarista = False
-                elif is_diarista:
-                    horas_diarista = round(carga_semanal / 5.0, 1)
+                else:
+                    horas_diarista = GradeProvider.obter_horas_diarista_colaborador(
+                        siglas_grade,
+                        escala_sigla,
+                        carga_semanal
+                    )
+                    if horas_diarista > 0:
+                        is_diarista = True
+                    elif any((s or "").strip().upper() in GradeProvider.TURNOS_PLANTONISTA_MAP for s in siglas_grade):
+                        is_diarista = False
+                    elif is_diarista:
+                        horas_diarista = round(carga_semanal / 5.0, 1)
 
-                horas_ferias_padrao = round(carga_semanal / 5.0, 1) if carga_semanal == 24 else (
-                    horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1)
-                )
+                if regime_regra == "ASSISTENCIAL_24H":
+                    horas_ferias_padrao = 4.0
+                elif regime_regra in ("EBSERH_6H_SEG_SAB", "RJU_6H_SEG_SEX"):
+                    horas_ferias_padrao = 6.0
+                else:
+                    horas_ferias_padrao = (
+                        horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1)
+                    )
                 horas_abono_padrao = GradeProvider.obter_horas_abono_colaborador(
                     siglas=siglas_grade,
                     escala_padrao=escala_sigla,
                     carga_horaria_semanal=carga_semanal,
                     horas_diarista=horas_diarista
                 )
-                tem_ferias_na_grade = any((s or "").strip().upper() in ("FE", "FERIAS", "FÉRIAS") for s in siglas_grade)
 
                 total_horas = round(sum(
                     GradeProvider.calcular_horas_turno(
                         d.legenda_sigla,
                         d.escala,
-                        horas_diarista=(
-                            horas_ferias_padrao
-                            if (d.legenda_sigla and d.legenda_sigla.strip().upper() in ("FR", "FD", "FD0", "FER", "FERIADO") and carga_semanal == 24 and tem_ferias_na_grade)
-                            else horas_diarista
-                        ),
+                        horas_diarista=horas_diarista,
                         horas_ferias_dia=(
-                            horas_ferias_padrao
-                            if (1 <= d.dia <= last_day and date(ano, mes, d.dia).weekday() < 5)
-                            else 0.0
+                            4.0
+                            if (
+                                regime_regra == "ASSISTENCIAL_24H"
+                                and 1 <= d.dia <= last_day
+                                and date(ano, mes, d.dia).weekday() < 6
+                                and d.dia not in feriados_oficiais_dias
+                            )
+                            else (
+                                6.0
+                                if (
+                                    regime_regra == "EBSERH_6H_SEG_SAB"
+                                    and 1 <= d.dia <= last_day
+                                    and date(ano, mes, d.dia).weekday() < 6
+                                    and d.dia not in feriados_oficiais_dias
+                                )
+                                else (
+                                    6.0
+                                    if (
+                                        regime_regra == "RJU_6H_SEG_SEX"
+                                        and 1 <= d.dia <= last_day
+                                        and date(ano, mes, d.dia).weekday() < 5
+                                        and d.dia not in feriados_oficiais_dias
+                                    )
+                                    else (
+                                        horas_ferias_padrao
+                                        if (regime_regra is None and 1 <= d.dia <= last_day and date(ano, mes, d.dia).weekday() < 5)
+                                        else 0.0
+                                    )
+                                )
+                            )
                         ),
                         is_dia_util_semana=(1 <= d.dia <= last_day and date(ano, mes, d.dia).weekday() < 5),
                         horas_abono_dia=horas_abono_padrao
                     )
                     for d in grade.dias
                 ), 1)
-            ch_teto = GradeProvider.calcular_teto_mensal(carga_semanal, last_day, dias_uteis, is_diarista)
+            ch_teto = (
+                round(float(grade.carga_horaria_informada), 1)
+                if (grade and grade.carga_horaria_informada is not None and grade.carga_horaria_informada > 0)
+                else 0.0
+            )
 
-            saldo_horas = round(ch_teto - total_horas, 1)
+            saldo_horas = round(ch_teto - total_horas, 1) if ch_teto > 0 else 0.0
 
             uorg_nome = target_uorg.nome if target_uorg else "Sem UORG"
             uorg_pai_nome = target_uorg.uorg_pai.nome if (target_uorg and target_uorg.uorg_pai) else "Nível Raiz"

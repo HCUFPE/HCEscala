@@ -96,6 +96,9 @@ export interface ColaboradorGradeRow {
   posto_nome: string;
   carga_horaria_total?: number | null;
   carga_horaria_semanal?: number;
+  vinculo?: string | null;
+  carga_horaria_sugerida?: number | null;
+  carga_horaria_informada?: number | null;
   carga_horaria_mensal_teto?: number;
   total_horas_escaladas?: number;
   total_horas_unidade?: number;
@@ -218,6 +221,8 @@ export interface HistoricoEscalaPublicadaUnidadeItem {
 
 export interface ResumoLoteUnidade {
   unidade_id: number;
+  unidade_tem_postos_servico?: boolean;
+  modo_posto_informativo?: boolean;
   mes: number;
   ano: number;
   total_colaboradores: number;
@@ -230,6 +235,8 @@ export interface ResumoLoteUnidade {
   total_pendencias_impeditivas: number;
   total_escalas_incompletas?: number;
   total_prontas_envio: number;
+  total_prontas_envio_divgp?: number;
+  total_ja_na_divgp?: number;
   total_publicadas: number;
   total_sem_escala: number;
   total_devolvidas: number;
@@ -328,6 +335,21 @@ export interface ResumoLoteUnidade {
     funcionario_id: number;
     matricula: string;
     nome: string;
+    cargo?: string;
+    status: string;
+    enviado_por?: string | null;
+    data_envio?: string | null;
+    revisado_por?: string | null;
+    data_revisao?: string | null;
+    aprovado_por?: string | null;
+    data_aprovacao?: string | null;
+  }>;
+  prontas_envio_divgp?: Array<{
+    grade_id: number;
+    funcionario_id: number;
+    matricula: string;
+    nome: string;
+    cargo?: string;
     status: string;
     enviado_por?: string | null;
     data_envio?: string | null;
@@ -359,6 +381,7 @@ export interface CreateGradePayload {
   mes: number;
   ano: number;
   status?: string;
+  carga_horaria_informada?: number | null;
   observacao?: string;
   permitir_excedente?: boolean;
   dias: GradeDiaPayload[];
@@ -426,9 +449,36 @@ export const gradeService = {
     return data;
   },
 
-  async enviarLoteSuperior(unidade_id: number, mes: number, ano: number, options?: { forcar_envio_incompleto?: boolean; justificativa_lote?: string }) {
+  async enviarLoteSuperior(
+    unidade_id: number | undefined,
+    mes: number,
+    ano: number,
+    options?: {
+      forcar_envio_incompleto?: boolean;
+      apenas_corretas?: boolean;
+      justificativa_lote?: string;
+      posto_id?: number;
+      cargo_id?: number;
+      status?: string;
+      apenas_publicadas?: boolean;
+      search?: string;
+      incluir_subordinadas?: boolean;
+    }
+  ) {
     const { data } = await api.post('/api/grades/enviar-lote-superior', options || {}, {
-      params: { unidade_id, mes, ano, forcar_envio_incompleto: options?.forcar_envio_incompleto || false }
+      params: {
+        unidade_id: unidade_id || undefined,
+        mes,
+        ano,
+        posto_id: options?.posto_id || undefined,
+        cargo_id: options?.cargo_id || undefined,
+        status: options?.status || undefined,
+        apenas_publicadas: options?.apenas_publicadas || false,
+        search: options?.search || undefined,
+        incluir_subordinadas: options?.incluir_subordinadas || false,
+        forcar_envio_incompleto: options?.forcar_envio_incompleto || false,
+        apenas_corretas: options?.apenas_corretas || false
+      }
     });
     return data;
   },
@@ -443,9 +493,36 @@ export const gradeService = {
     return data;
   },
 
-  async enviarLoteDivgp(unidade_id: number, mes: number, ano: number, options?: { forcar_envio_incompleto?: boolean; justificativa_lote?: string }) {
+  async enviarLoteDivgp(
+    unidade_id: number | undefined,
+    mes: number,
+    ano: number,
+    options?: {
+      forcar_envio_incompleto?: boolean;
+      apenas_corretas?: boolean;
+      justificativa_lote?: string;
+      posto_id?: number;
+      cargo_id?: number;
+      status?: string;
+      apenas_publicadas?: boolean;
+      search?: string;
+      incluir_subordinadas?: boolean;
+    }
+  ) {
     const { data } = await api.post('/api/grades/enviar-lote-divgp', options || {}, {
-      params: { unidade_id, mes, ano, forcar_envio_incompleto: options?.forcar_envio_incompleto || false }
+      params: {
+        unidade_id: unidade_id || undefined,
+        mes,
+        ano,
+        posto_id: options?.posto_id || undefined,
+        cargo_id: options?.cargo_id || undefined,
+        status: options?.status || undefined,
+        apenas_publicadas: options?.apenas_publicadas || false,
+        search: options?.search || undefined,
+        incluir_subordinadas: options?.incluir_subordinadas || false,
+        forcar_envio_incompleto: options?.forcar_envio_incompleto || false,
+        apenas_corretas: options?.apenas_corretas || false
+      }
     });
     return data;
   },
@@ -470,16 +547,66 @@ export const gradeService = {
     return data;
   },
 
-  async publishAllInUnit(unidade_id: number, mes: number, ano: number, options?: { forcar_envio_incompleto?: boolean; justificativa_lote?: string }) {
+  async publishAllInUnit(
+    unidade_id: number | undefined,
+    mes: number,
+    ano: number,
+    options?: {
+      forcar_envio_incompleto?: boolean;
+      justificativa_lote?: string;
+      posto_id?: number;
+      cargo_id?: number;
+      status?: string;
+      apenas_publicadas?: boolean;
+      search?: string;
+      incluir_subordinadas?: boolean;
+    }
+  ) {
     const { data } = await api.post('/api/grades/publicar-lote', options || {}, {
-      params: { unidade_id, mes, ano, forcar_envio_incompleto: options?.forcar_envio_incompleto || false }
+      params: {
+        unidade_id: unidade_id || undefined,
+        mes,
+        ano,
+        posto_id: options?.posto_id || undefined,
+        cargo_id: options?.cargo_id || undefined,
+        status: options?.status || undefined,
+        apenas_publicadas: options?.apenas_publicadas || false,
+        search: options?.search || undefined,
+        incluir_subordinadas: options?.incluir_subordinadas || false,
+        forcar_envio_incompleto: options?.forcar_envio_incompleto || false
+      }
     });
     return data;
   },
 
-  async getResumoLote(unidade_id: number, mes: number, ano: number): Promise<ResumoLoteUnidade> {
+  async getResumoLote(
+    unidade_id: number | undefined,
+    mes: number,
+    ano: number,
+    postoIdOrFilters?: number | {
+      posto_id?: number;
+      cargo_id?: number;
+      status?: string;
+      apenas_publicadas?: boolean;
+      search?: string;
+      incluir_subordinadas?: boolean;
+    }
+  ): Promise<ResumoLoteUnidade> {
+    const filtros = typeof postoIdOrFilters === 'number'
+      ? { posto_id: postoIdOrFilters }
+      : (postoIdOrFilters || {});
     const { data } = await api.get('/api/grades/resumo-lote', {
-      params: { unidade_id, mes, ano }
+      params: {
+        unidade_id: unidade_id || undefined,
+        mes,
+        ano,
+        posto_id: filtros.posto_id || undefined,
+        cargo_id: filtros.cargo_id || undefined,
+        status: filtros.status || undefined,
+        apenas_publicadas: filtros.apenas_publicadas || false,
+        search: filtros.search || undefined,
+        incluir_subordinadas: filtros.incluir_subordinadas || false
+      }
     });
     return data;
   },

@@ -41,6 +41,7 @@ class GradeBase(BaseModel):
     mes: int
     ano: int
     status: Optional[str] = "Rascunho"
+    carga_horaria_informada: Optional[float] = None
     observacao: Optional[str] = None
 
 class GradeCreate(GradeBase):
@@ -50,6 +51,7 @@ class GradeCreate(GradeBase):
 class GradeUpdate(BaseModel):
     posto_id: Optional[int] = None
     status: Optional[str] = None
+    carga_horaria_informada: Optional[float] = None
     observacao: Optional[str] = None
     permitir_excedente: bool = False
     dias: Optional[List[GradeDiaCreate]] = None
@@ -162,6 +164,9 @@ class GradeMatrixItemResponse(BaseModel):
     posto_nome: str
     carga_horaria_total: Optional[int] = None
     carga_horaria_semanal: int = 40
+    vinculo: Optional[str] = None
+    carga_horaria_sugerida: Optional[float] = None
+    carga_horaria_informada: Optional[float] = None
     carga_horaria_mensal_teto: float = 160.0
     total_horas_escaladas: float = 0.0
     total_horas_unidade: float = 0.0
@@ -228,24 +233,26 @@ class GradeEnviarSuperiorRequest(BaseModel):
 
 class GradeEnvioLoteRequest(BaseModel):
     forcar_envio_incompleto: bool = False
+    apenas_corretas: bool = False
     justificativa_lote: Optional[str] = None
 
 
 # --- Dependência de Usuário e Papel ---
-def get_current_user_info(current_user: dict = Depends(auth_handler.decode_token)) -> dict:
+async def get_current_user_info(
+    current_user: dict = Depends(auth_handler.decode_token),
+    session: AsyncSession = Depends(get_app_db_session)
+) -> dict:
+    from src.providers.gerencia_provider import GerenciaProvider
     username = current_user.get("sub") or current_user.get("username") or "user"
-    groups = current_user.get("groups", [])
-    is_admin = (
-        ("GLO-SEC-HCPE-SETISD" in groups)
-        or ("DIVGP" in groups)
-        or ("DIVGP." in groups)
-        or ("DIGP" in groups)
-        or (username in ["admin", "root"])
-    )
+    groups = current_user.get("groups", []) or []
+    scope = await GerenciaProvider.get_user_scope(session, username, groups)
+    is_admin = bool(scope.get("is_admin") or scope.get("nivel") in ("DIVGP_ADMIN", "DIGP_ADMIN"))
     return {
         "username": username,
         "groups": groups,
-        "is_admin": is_admin
+        "is_admin": is_admin,
+        "is_system_admin": bool(scope.get("is_system_admin")),
+        "nivel": scope.get("nivel")
     }
 
 
@@ -275,7 +282,10 @@ async def get_matrix(
         status_filter=status,
         apenas_publicadas=apenas_publicadas,
         posto_id=posto_id,
-        incluir_subordinadas=incluir_subordinadas
+        incluir_subordinadas=incluir_subordinadas,
+        username=user_info["username"],
+        user_groups=user_info.get("groups"),
+        is_admin=user_info.get("is_admin", False)
     )
 
 
@@ -299,23 +309,42 @@ async def get_indicators(
         posto_id=posto_id,
         cargo_id=cargo_id,
         search_term=search,
-        incluir_subordinadas=incluir_subordinadas
+        incluir_subordinadas=incluir_subordinadas,
+        username=user_info["username"],
+        user_groups=user_info.get("groups"),
+        is_admin=user_info.get("is_admin", False)
     )
 
 
 @router.get("/resumo-lote")
 async def get_resumo_lote(
-    unidade_id: int = Query(..., description="ID da Unidade/UORG"),
+    unidade_id: Optional[int] = Query(None, description="ID da Unidade/UORG (opcional)"),
     mes: int = Query(..., ge=1, le=12, description="Mês"),
     ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    posto_id: Optional[int] = Query(None, description="ID do Posto de Serviço (opcional)"),
+    cargo_id: Optional[int] = Query(None, description="ID do Cargo/Categoria (opcional)"),
+    status: Optional[str] = Query(None, description="Filtro de status da escala (opcional)"),
+    apenas_publicadas: bool = Query(False, description="Filtrar apenas escalas publicadas"),
+    search: Optional[str] = Query(None, description="Busca por nome ou matrícula do colaborador"),
+    incluir_subordinadas: bool = Query(False, description="Incluir unidades subordinadas na hierarquia"),
     session: AsyncSession = Depends(get_app_db_session),
     user_info: dict = Depends(get_current_user_info)
 ):
     """
-    Retorna diagnóstico completo do conjunto de escalas da unidade antes do envio por lote
-    (escalas prontas, colaboradores sem escala preenchida, divergências de carga horária e devolvidas).
+    Retorna diagnóstico completo do conjunto de escalas correspondente aos filtros ativos antes do envio/publicação em lote.
     """
-    return await GradeController.get_resumo_lote(session, unidade_id, mes, ano)
+    return await GradeController.get_resumo_lote(
+        session, unidade_id, mes, ano,
+        username=user_info["username"],
+        user_groups=user_info.get("groups"),
+        is_admin=user_info.get("is_admin", False),
+        posto_id=posto_id,
+        cargo_id=cargo_id,
+        status_filter=status,
+        apenas_publicadas=apenas_publicadas,
+        search_term=search,
+        incluir_subordinadas=incluir_subordinadas
+    )
 
 
 @router.get("/historico-lote")
@@ -437,7 +466,8 @@ async def create(
         session=session, 
         data=data.model_dump(), 
         username=user_info["username"], 
-        is_admin=user_info["is_admin"]
+        is_admin=user_info["is_admin"],
+        user_groups=user_info.get("groups")
     )
 
 
@@ -453,7 +483,8 @@ async def update(
         id=id, 
         data=data.model_dump(exclude_unset=True), 
         username=user_info["username"], 
-        is_admin=user_info["is_admin"]
+        is_admin=user_info["is_admin"],
+        user_groups=user_info.get("groups")
     )
 
 
@@ -468,27 +499,48 @@ async def enviar_superior(
     Libera/encaminha a escala para o nível hierárquico superior (UORG Pai).
     """
     observacao = data.observacao if data else None
-    return await GradeController.enviar_superior(session, id, user_info["username"], observacao)
+    return await GradeController.enviar_superior(
+        session, id, user_info["username"], observacao,
+        user_groups=user_info.get("groups"),
+        is_admin=user_info.get("is_admin", False)
+    )
 
 
 @router.post("/enviar-lote-superior")
 async def enviar_lote_superior(
-    unidade_id: int = Query(..., description="ID da UORG"),
+    unidade_id: Optional[int] = Query(None, description="ID da UORG (opcional)"),
     mes: int = Query(..., ge=1, le=12, description="Mês"),
     ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    posto_id: Optional[int] = Query(None, description="ID do Posto de Serviço (opcional)"),
+    cargo_id: Optional[int] = Query(None, description="ID do Cargo/Categoria (opcional)"),
+    status: Optional[str] = Query(None, description="Filtro de status da escala (opcional)"),
+    apenas_publicadas: bool = Query(False, description="Filtrar apenas escalas publicadas"),
+    search: Optional[str] = Query(None, description="Busca por nome ou matrícula do colaborador"),
+    incluir_subordinadas: bool = Query(False, description="Incluir unidades subordinadas na hierarquia"),
     forcar_envio_incompleto: bool = Query(False, description="Confirmar envio parcial quando houver colaboradores sem escala"),
+    apenas_corretas: bool = Query(False, description="Enviar somente as escalas corretas/válidas"),
     data: Optional[GradeEnvioLoteRequest] = None,
     session: AsyncSession = Depends(get_app_db_session),
     user_info: dict = Depends(get_current_user_info)
 ):
     """
-    Libera em lote todas as escalas de uma UORG para a chefia superior imediata (Aguardando revisão).
+    Libera em lote todas as escalas filtradas na tela para a chefia superior imediata (Aguardando revisão).
     """
     forcar = forcar_envio_incompleto or (data.forcar_envio_incompleto if data else False)
+    somente_corretas = apenas_corretas or (data.apenas_corretas if data else False)
     justif = data.justificativa_lote if data else None
     return await GradeController.enviar_lote_superior(
         session, unidade_id, mes, ano, user_info["username"],
-        forcar_envio_incompleto=forcar, justificativa_lote=justif
+        forcar_envio_incompleto=forcar, justificativa_lote=justif,
+        apenas_corretas=somente_corretas,
+        user_groups=user_info.get("groups"),
+        is_admin=user_info.get("is_admin", False),
+        posto_id=posto_id,
+        cargo_id=cargo_id,
+        status_filter=status,
+        apenas_publicadas=apenas_publicadas,
+        search_term=search,
+        incluir_subordinadas=incluir_subordinadas
     )
 
 
@@ -526,23 +578,38 @@ async def enviar_divgp(
 
 @router.post("/enviar-lote-divgp")
 async def enviar_lote_divgp(
-    unidade_id: int = Query(..., description="ID da Unidade/UORG"),
+    unidade_id: Optional[int] = Query(None, description="ID da Unidade/UORG (opcional)"),
     mes: int = Query(..., ge=1, le=12, description="Mês"),
     ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    posto_id: Optional[int] = Query(None, description="ID do Posto de Serviço (opcional)"),
+    cargo_id: Optional[int] = Query(None, description="ID do Cargo/Categoria (opcional)"),
+    status: Optional[str] = Query(None, description="Filtro de status da escala (opcional)"),
+    apenas_publicadas: bool = Query(False, description="Filtrar apenas escalas publicadas"),
+    search: Optional[str] = Query(None, description="Busca por nome ou matrícula do colaborador"),
+    incluir_subordinadas: bool = Query(False, description="Incluir unidades subordinadas na hierarquia"),
     forcar_envio_incompleto: bool = Query(False, description="Confirmar envio parcial quando houver colaboradores sem escala"),
+    apenas_corretas: bool = Query(False, description="Enviar somente as escalas corretas/válidas para a DIVGP"),
     data: Optional[GradeEnvioLoteRequest] = None,
     session: AsyncSession = Depends(get_app_db_session),
     user_info: dict = Depends(get_current_user_info)
 ):
     """
-    Chefia da unidade encaminha em lote as escalas da UORG para a DIVGP (Aguardando DIVGP).
+    Chefia da unidade encaminha em lote as escalas filtradas na tela para a DIVGP (Aguardando DIVGP).
     """
     forcar = forcar_envio_incompleto or (data.forcar_envio_incompleto if data else False)
+    somente_corretas = apenas_corretas or (data.apenas_corretas if data else False)
     justif = data.justificativa_lote if data else None
     return await GradeController.enviar_lote_divgp(
         session, unidade_id, mes, ano, user_info["username"],
         user_info.get("groups"), user_info.get("is_admin", False),
-        forcar_envio_incompleto=forcar, justificativa_lote=justif
+        forcar_envio_incompleto=forcar, justificativa_lote=justif,
+        apenas_corretas=somente_corretas,
+        posto_id=posto_id,
+        cargo_id=cargo_id,
+        status_filter=status,
+        apenas_publicadas=apenas_publicadas,
+        search_term=search,
+        incluir_subordinadas=incluir_subordinadas
     )
 
 
@@ -627,23 +694,35 @@ async def reabrir_grade(
 
 @router.post("/publicar-lote")
 async def publish_all_in_unit(
-    unidade_id: int = Query(..., description="ID da Unidade/UORG"),
+    unidade_id: Optional[int] = Query(None, description="ID da Unidade/UORG (opcional)"),
     mes: int = Query(..., ge=1, le=12, description="Mês"),
     ano: int = Query(..., ge=2000, le=2100, description="Ano"),
+    posto_id: Optional[int] = Query(None, description="ID do Posto de Serviço (opcional)"),
+    cargo_id: Optional[int] = Query(None, description="ID do Cargo/Categoria (opcional)"),
+    status: Optional[str] = Query(None, description="Filtro de status da escala (opcional)"),
+    apenas_publicadas: bool = Query(False, description="Filtrar apenas escalas publicadas"),
+    search: Optional[str] = Query(None, description="Busca por nome ou matrícula do colaborador"),
+    incluir_subordinadas: bool = Query(False, description="Incluir unidades subordinadas na hierarquia"),
     forcar_envio_incompleto: bool = Query(False, description="Confirmar publicação parcial quando houver colaboradores sem escala"),
     data: Optional[GradeEnvioLoteRequest] = None,
     session: AsyncSession = Depends(get_app_db_session),
     user_info: dict = Depends(get_current_user_info)
 ):
     """
-    Homologa e publica em lote todas as escalas de uma UORG para a DIVGP. Restrito ao nível mais alto da cadeia.
+    Homologa e publica em lote as escalas filtradas na tela para a DIVGP. Restrito ao nível mais alto da cadeia.
     """
     forcar = forcar_envio_incompleto or (data.forcar_envio_incompleto if data else False)
     justif = data.justificativa_lote if data else None
     return await GradeController.publish_all_in_unit(
         session, unidade_id, mes, ano, user_info["username"],
         user_info.get("groups"), user_info.get("is_admin", False),
-        forcar_envio_incompleto=forcar, justificativa_lote=justif
+        forcar_envio_incompleto=forcar, justificativa_lote=justif,
+        posto_id=posto_id,
+        cargo_id=cargo_id,
+        status_filter=status,
+        apenas_publicadas=apenas_publicadas,
+        search_term=search,
+        incluir_subordinadas=incluir_subordinadas
     )
 
 
@@ -653,7 +732,12 @@ async def delete(
     session: AsyncSession = Depends(get_app_db_session),
     user_info: dict = Depends(get_current_user_info)
 ):
-    return await GradeController.delete(session, id, is_admin=user_info["is_admin"])
+    return await GradeController.delete(
+        session, id,
+        is_admin=user_info["is_admin"],
+        username=user_info["username"],
+        user_groups=user_info.get("groups")
+    )
 
 
 @router.post("/copiar", response_model=List[GradeResponse])
@@ -666,7 +750,8 @@ async def copy_grade(
         session=session, 
         data=data.model_dump(), 
         username=user_info["username"], 
-        is_admin=user_info["is_admin"]
+        is_admin=user_info["is_admin"],
+        user_groups=user_info.get("groups")
     )
 
 

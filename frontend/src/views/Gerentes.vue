@@ -167,11 +167,12 @@
               <td class="px-4 py-3 text-center">
                 <button 
                   @click="toggleAtivo(item)"
-                  class="px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors"
-                  :class="item.ativo ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200' : 'bg-rose-100 text-rose-800 hover:bg-rose-200'"
-                  :title="item.ativo ? 'Clique para desativar' : 'Clique para ativar'"
+                  :disabled="togglingId === item.id"
+                  class="px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors disabled:opacity-50 inline-flex items-center gap-1"
+                  :class="item.ativo ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border border-emerald-300' : 'bg-rose-100 text-rose-800 hover:bg-rose-200 border border-rose-300'"
+                  :title="item.ativo ? 'Clique para desativar este gestor' : 'Clique para ativar este gestor'"
                 >
-                  {{ item.ativo ? 'Ativo' : 'Inativo' }}
+                  <span>{{ togglingId === item.id ? 'Salvando...' : (item.ativo ? 'Ativo' : 'Inativo') }}</span>
                 </button>
               </td>
 
@@ -578,12 +579,21 @@ const closeModal = () => {
   showModal.value = false;
 };
 
+const togglingId = ref<number | null>(null);
+
 const toggleAtivo = async (item: UsuarioGerenciaItem) => {
+  if (togglingId.value === item.id) return;
+  togglingId.value = item.id;
   try {
-    await gerenciaService.update(item.id, { ativo: !item.ativo });
-    item.ativo = !item.ativo;
+    const novoStatus = !item.ativo;
+    const updated = await gerenciaService.update(item.id, { ativo: novoStatus });
+    item.ativo = updated?.ativo ?? novoStatus;
+    if (updated?.login) item.login = updated.login;
+    if (updated?.data_alteracao) item.data_alteracao = updated.data_alteracao;
   } catch (err: any) {
     alert('Erro ao alterar status: ' + (err.response?.data?.detail || err.message));
+  } finally {
+    togglingId.value = null;
   }
 };
 

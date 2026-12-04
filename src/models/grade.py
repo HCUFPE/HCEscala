@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, UniqueConstraint, Text, Boolean
+from sqlalchemy import Column, Integer, Float, String, DateTime, ForeignKey, UniqueConstraint, Text, Boolean
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from src.resources.database import Base
@@ -13,6 +13,7 @@ class Grade(Base):
     mes = Column(Integer, nullable=False)  # 1 a 12
     ano = Column(Integer, nullable=False)  # ex: 2026
     status = Column(String(50), default="Rascunho", nullable=False)
+    carga_horaria_informada = Column(Float, nullable=True)
     observacao = Column(String(500), nullable=True)
 
     # Rastreabilidade do Fluxo e Envio por Lote

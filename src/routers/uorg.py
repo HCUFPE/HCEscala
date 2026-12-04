@@ -66,11 +66,15 @@ class UorgImportResponse(BaseModel):
 
 ADMIN_GROUP = "GLO-SEC-HCPE-SETISD"
 
-def require_admin_user(current_user: dict = Depends(auth_handler.decode_token)) -> dict:
+async def require_admin_user(
+    current_user: dict = Depends(auth_handler.decode_token),
+    session: AsyncSession = Depends(get_app_db_session)
+) -> dict:
+    from src.providers.gerencia_provider import GerenciaProvider
     username = current_user.get("sub") or current_user.get("username") or ""
-    groups = current_user.get("groups", [])
-    is_admin = (ADMIN_GROUP in groups) or (username.lower() == "admin")
-    if not is_admin:
+    groups = current_user.get("groups", []) or []
+    scope = await GerenciaProvider.get_user_scope(session, username, groups)
+    if not scope.get("is_system_admin"):
         raise HTTPException(
             status_code=403, 
             detail="Acesso negado: A funcionalidade de importar planilha é exclusiva para usuários com perfil Administrador."

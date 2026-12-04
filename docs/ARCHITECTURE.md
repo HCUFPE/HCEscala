@@ -84,14 +84,17 @@ O sistema adota uma arquitetura em camadas desacoplada com injeção de dependê
        │ 1:N
        ├─────────────────────────────────┐
        ▼                                 ▼
-┌──────────────────────┐         ┌───────────────┐
-│        Grades        │         │     Ferias    │
-│ - mes, ano, status   │         │ - data_inicio │
-│ - enviado_por/data   │         │ - data_fim    │
-│ - revisado_por/data  │         │ (Excl. DIVGP) │
-│ - aprovado_por/data  │         └───────────────┘
-│ - devolvido_por/just │
-└──────┬──────────┬────┘
+┌───────────────────────────┐         ┌───────────────┐
+│          Grades           │         │     Ferias    │
+│ - uorg_id, posto_id       │         │ - data_inicio │
+│ - mes, ano, status        │         │ - data_fim    │
+│ - carga_horaria_informada │         │ (Excl. DIVGP) │
+│ - UQ(func,uorg,posto,m,a) │         └───────────────┘
+│ - enviado_por/data        │
+│ - revisado_por/data       │
+│ - aprovado_por/data       │
+│ - devolvido_por/just      │
+└────────┬──────────┬───────┘
        │ 1:N      │ 1:N
        ▼          ▼
 ┌──────────────┐ ┌─────────────────────┐   ┌───────────────────────────┐
@@ -122,13 +125,19 @@ O sistema implementa um fluxo formal de aprovação com **8 etapas controladas**
 | **7** | 🟡 **Aprovada** | `Aprovada` | Aprovada para publicação | DIVGP (`Aprovar`) |
 | **8** | 🟢 **Publicada** | `Publicada` | Escala disponibilizada para consulta (bloqueada) | DIVGP (`Publicar` ou `Publicar Lote`) |
 
-### 4.2. Controle de Envio por Lote e Rastreabilidade
+### 4.2. Controle de Envio por Lote, Escalas por Posto de Serviço e Rastreabilidade
 
-1. **Diagnóstico Prévio do Conjunto de Escalas da Unidade (`GET /api/grades/resumo-lote`):**
-   - Contabiliza o total de colaboradores ativos na unidade, escalas prontas para envio, colaboradores sem escala preenchida e escalas com divergência de carga horária.
-   - **Impedimento por Divergência de Carga Horária:** O sistema bloqueia o envio individual ou em lote se houver colaborador com carga horária planejada divergente da carga horária contratual sem justificativa registrada no campo `Observações`.
-   - **Impedimento / Alerta de Lote Incompleto:** Caso existam colaboradores lotados na unidade sem escala cadastrada (ou sem dias alocados), o sistema alerta nominalmente sobre os faltantes e impede o envio padrão, exigindo confirmação explícita e justificativa obrigatória do lote caso o gestor precise realizar envio parcial.
-2. **Rastreabilidade de Envio, Revisão, Aprovação e Devolução:**
+1. **Persistência Independente por Posto de Serviço & Múltiplas Alocações no Mesmo Dia (`v1.3.0`):**
+   - A tabela `grades` utiliza a restrição composta `uq_grade_func_uorg_posto_mes_ano` sobre `(funcionario_id, uorg_id, posto_id, mes, ano)`.
+   - Quando um colaborador atua em 2 ou mais postos na mesma unidade (inclusive no mesmo dia civil, como `M` em Enfermaria + `T` em Ambulatório), cada posto mantém sua própria `Grade` independente sem sobrescrever os demais.
+   - `GradeProvider.get_matrix_data` retorna `horas_outras`, `outras_alocacoes` e `todas_alocacoes_dia` em cada `DiaMatrixItem`, permitindo renderizar todos os turnos do dia empilhados na matriz e somar a carga horária consolidada de todos os postos.
+2. **Diagnóstico Prévio do Conjunto de Escalas (`GET /api/grades/resumo-lote`) e Envio Seletivo (`apenas_corretas`):**
+   - Aceita filtro opcional `posto_id` (aplicado automaticamente para Supervisores de Posto) e retorna `unidade_tem_postos_servico`, `prontas_envio_divgp` e `total_prontas_envio_divgp`.
+   - **Impedimento no Modo Padrão:** bloqueia o envio quando houver divergência de carga horária não justificada, conflitos impeditivos ou colaboradores sem escala sem confirmação justificada.
+   - **Modo Seletivo (`apenas_corretas=True`, `v1.3.1`):** disponível em `POST /api/grades/enviar-lote-divgp` e `POST /api/grades/enviar-lote-superior`. Filtra os `funcionario_ids` válidos/corretos (enviando todos os seus postos na unidade) e preserva na unidade os colaboradores com pendências ou sem escala para ajuste posterior, sem rebaixar escalas já em `Aguardando_DIVGP`, `Em_Analise_DIVGP`, `Aprovada` ou `Publicada`.
+   - **Fluxo Direto sem Posto de Serviço (`v1.3.2`):** `GerenciaProvider.unidade_tem_postos_servico(session, uorg_id)` identifica se a unidade possui ao menos um posto próprio com nome diferente do nome da própria unidade. Unidades sem postos próprios e Chefes de Unidade (`nivel='UORG'`) pulam a etapa intermediária de revisão e encaminham diretamente à **DIVGP**.
+   - **Isolamento Estrito por Escopo (`_validar_escopo_usuario`):** todas as rotas de consulta e mutação (`/api/grades`, `/indicadores`, `/resumo-lote`, `POST/PUT/DELETE`, `/copiar`, `/enviar-superior`, `/enviar-lote-superior`) validam o escopo de `uorg_ids` e `posto_ids` do usuário autenticado, retornando HTTP `403` fora da alçada.
+3. **Rastreabilidade de Envio, Revisão, Aprovação e Devolução:**
    - **Envio:** grava `enviado_por` e `data_envio`.
    - **Revisão:** grava `revisado_por` e `data_revisao`.
    - **Aprovação e Publicação:** grava `aprovado_por`, `data_aprovacao`, `publicado_por` e `data_publicacao`.
@@ -157,25 +166,34 @@ O sistema implementa um fluxo formal de aprovação com **8 etapas controladas**
 - **Fonte Única e Origem Oficial (`funcionarios_ferias`):** Consolida todos os períodos de férias dos colaboradores com rastreabilidade de origem oficial (`origem_dados`: `CADASTRO_DIVGP`, `IMPORTACAO_PLANILHA` ou `INTEGRACAO_RH`), `lote_importacao`, `observacao` e identificação do usuário responsável pela atualização (`login`, `data_alteracao`).
 - **Processo Controlado de Importação (`POST /api/funcionarios/ferias/importar-lote`):** Caso a integração direta com o sistema de origem (SIGEPE/RH) não esteja ativa em tempo real, a DIVGP dispõe de um importador controlado em lote (CSV/TSV/Planilha) com modo de **Pré-Validação (`apenas_validar=True`)** e confirmação de importação.
 - **Reflexo Funcional e Atualização Automática na Escala:** Toda inclusão, importação ou alteração de datas de férias dispara `_sincronizar_ferias_grades` (e `POST /api/funcionarios/ferias/ressincronizar-escalas`), atualizando ou materializando automaticamente os dias `FE` na tela de elaboração da escala e exibindo os períodos vigentes (`ferias_periodos`) diretamente na linha do colaborador.
-- **Bloqueio de Inclusão de Escala em Férias:** O sistema não permite incluir qualquer código de trabalho em datas compreendidas no período de férias vigente do colaborador (`data_inicio <= data <= data_fim`), mantendo os dias marcados como `FE` (Férias) tanto na criação/edição quanto na cópia de escala.
+- **Bloqueio de Inclusão de Escala em Férias (sem `FE` nos domingos):** O sistema não permite incluir qualquer código de trabalho em datas compreendidas no período de férias vigente do colaborador (`data_inicio <= data <= data_fim`), mantendo a marcação `FE` de segunda a sábado e deixando os **domingos sem `FE`** (em branco e bloqueados para plantões) tanto na criação/edição quanto na sincronização e cópia de escala.
 - **Permissão Exclusiva DIVGP:** Apenas usuários com perfil `DIVGP` podem cadastrar (`POST`), importar em lote, alterar/corrigir (`PUT /api/funcionarios/{id}/ferias/{ferias_id}`) ou excluir (`DELETE`) períodos de férias dos colaboradores. Os demais perfis possuem acesso somente para visualização.
 
-### 5.2. Cálculo de Carga Horária Contratual, Código Único `ABONO`, Alertas (5.2) e Painel de Conferência (5.3)
+### 5.2. Regras de Carga Horária (EBSERH/RJU/24h/Noturno), Carga Informada × Calculada, Código Único `ABONO` e Painel de Conferência (5.3)
 
-- **Cálculo Contratual vs. Planejado:** Compara a soma das horas dos turnos alocados na grade (e em outras unidades, quando o colaborador possui múltiplas lotações) com o teto mensal contratual calculado a partir da jornada semanal (`20h`, `24h`, `30h`, `36h`, `40h`).
-- **Código Único `ABONO`:** Não possui faixa fixa de horas própria. A quantidade de horas contabilizada para `ABONO` é determinada dinamicamente conforme a carga horária correspondente ao dia do colaborador (`obter_horas_abono_colaborador`: jornada diária de `4h`, `6h` ou `8h` para diaristas, ou jornada de plantão como `12h` para plantonistas). O cadastro de códigos duplicados de abono é bloqueado.
+- **Regras de Cálculo Sugerido por Vínculo e Jornada (descontando apenas Feriados Oficiais — Nacional, Estadual e Municipal — sem descontar Pontos Facultativos):**
+  - **Assistenciais 24h/sem (EBSERH/RJU):** `4h/dia` de segunda a sábado, descontando domingos e feriados oficiais (`FE = 4h` nos dias seg–sáb não feriado; `FR = 0h`).
+  - **EBSERH / CLT 36h/sem:** `6h/dia` de segunda a sábado, descontando domingos e feriados oficiais (`FE = 6h` nos dias seg–sáb não feriado; `FR = 0h`).
+  - **RJU 30h/36h/sem:** `6h/dia` de segunda a sexta, descontando sábados, domingos e feriados oficiais (`FE = 6h` nos dias seg–sex não feriado; `FR = 0h`).
+  - **Profissional Noturno (`+1h`):** Plantões noturnos que cobrem `22h–05h` (`N`, `N1`–`N9`, `N8`, `SN`, `NOITE`, `NOTURNO`, `P12N`, `FE12N`) contabilizam **`13h`** e `DN*` (24h) contabilizam **`25h`** na Carga Horária Calculada (turnos até `22h` como `N11`/`TN2`–`TN4` e turnos diurnos não recebem acréscimo).
+- **Carga Horária Informada (`grades.carga_horaria_informada`) × Carga Horária Calculada:**
+  - O campo `Carga Horária (Mensal - h)` no modal de cadastro/edição vem pré-preenchido com a regra acima (editável pelo gestor) e é **obrigatório (`> 0`)** para cadastrar, salvar ou enviar qualquer escala (individual ou em lote).
+  - Na grade mensal (`/grade`), a coluna **`Carga Horária`** exibe o valor informado e a coluna **`Carga Horária Calculada`** exibe exclusivamente a soma das horas lançadas nos dias.
+  - Todas as comparações (acompanhamento no modal, aviso pós-salvamento, conferência de lote, validações de envio e Painel DIVGP) comparam exclusivamente **Calculada × Informada**. O salvamento na tela de edição nunca é bloqueado por divergência de horas (salva e notifica via alerta informativo em âmbar).
+- **Código Único `ABONO`:** Não possui faixa fixa de horas própria. A quantidade de horas contabilizada para `ABONO` é determinada dinamicamente conforme a carga horária correspondente ao dia do colaborador (`obter_horas_abono_colaborador`: jornada diária de `4h`, `6h` ou `8h` para diaristas, ou jornada de plantão como `12h`/`13h` para plantonistas). O cadastro de códigos duplicados de abono é bloqueado.
 - **Matriz de Alertas e Inconsistências (5.2):**
 
 | Validação | Regra e Comportamento no Sistema |
 | :--- | :--- |
-| **Colaborador de férias** | **Impedir lançamento:** Bloqueia qualquer código diferente de `FE` nos dias compreendidos nas férias vigentes do colaborador (`_validar_bloqueio_ferias`). |
-| **Carga horária excedida** | **Alertar ou impedir conforme regra:** Sinaliza em tempo real (`⚠️ +Xh`) e impede o salvamento/envio acima do teto contratual (`_validar_carga_horaria`). |
-| **Carga horária insuficiente** | **Alertar:** Sinaliza déficit (`⚠️ Faltam Xh`) e bloqueia o envio para revisão/aprovação caso não haja justificativa registrada no campo `Observações`. |
+| **Colaborador de férias** | **Impedir lançamento:** Bloqueia qualquer código diferente de `FE` nos dias compreendidos nas férias vigentes do colaborador (`_validar_bloqueio_ferias`), sem gravar `FE` nos domingos. |
+| **Carga horária não informada** | **Impedir cadastro/envio:** Bloqueia criação, edição e envio (individual ou em lote, inclusive para Supervisor de Posto) quando `carga_horaria_informada` não for informada (`<= 0`). |
+| **Carga horária excedida** | **Alertar na edição / validar no envio:** Na tela de edição salva normalmente e exibe aviso informativo; no envio para revisão/DIVGP pela chefia compara **Calculada × Informada** (`_validar_carga_horaria`). |
+| **Carga horária insuficiente** | **Alertar na edição / validar no envio:** Na tela de edição salva normalmente e exibe aviso informativo; para Supervisor de Posto aparece como alerta informativo (`⚠️ Divergência de Carga Horária`); para Chefia de Unidade bloqueia envio sem justificativa nas `Observações`. |
 | **Código de escala inexistente** | **Impedir lançamento:** Valida todos os lançamentos contra as tabelas `Escala` e `Legenda`, recusando códigos não cadastrados com HTTP 400 (`_validar_regras_escala`). |
 | **Código incompatível** | **Alertar ou impedir:** Impede plantões médicos 24h (`DN*`, `P24`) para cargos não médicos e escalas assistenciais (`D*`, `N*`, `apenas_assistenciais`) para cargos administrativos. |
 | **Duplicidade no mesmo dia** | **Impedir ou alertar conforme regra:** Impede múltiplos lançamentos para o mesmo dia na grade e bloqueia conflitos de plantão no mesmo dia civil em outra unidade/posto do colaborador. |
 | **Escala incompleta** | **Alertar antes do envio:** Sinaliza escalas com dias em branco (`escala_incompleta_dias`) e colaboradores da unidade sem escala preenchida antes do envio do lote. |
-| **Divergência de carga horária** | **Apresentar detalhamento:** Retorna `detalhamento_carga_horaria` em cada linha e na tabela dedicada do Painel de Conferência (carga planejada × contratual, regime, diferença e status da justificativa). |
+| **Divergência de carga horária** | **Apresentar detalhamento:** Retorna `detalhamento_carga_horaria` em cada linha e na tabela dedicada do Painel de Conferência (`Calculada / Informada`, diferença e status da justificativa). |
 
 - **Painel de Conferência da Unidade (5.3 — `GET /api/grades/resumo-lote`):**
   - Exibido antes do envio da escala para a chefia da unidade ou DIVGP (e acessível a qualquer momento pelo botão **`📋 Painel de Conferência`**), contendo:

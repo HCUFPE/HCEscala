@@ -22,34 +22,68 @@ Ativado automaticamente quando a variável `AD_URL` não estiver definida no arq
   - **Senha:** `admin`
   - **Grupos Injetados:** Concede o grupo de administração de TI (`GLO-SEC-HCPE-SETISD`) e perfil de `DIVGP.`, permitindo acesso total a todas as rotas e funções do sistema.
 
+### 1.3. Contas de Teste Multi-Perfil (Homologação via `.env`)
+Controladas exclusivamente pelas variáveis `ENABLE_TEST_USERS` e `TEST_USERS_PASSWORD` em `src/config.py` / `.env` (sem senhas hardcoded no código-fonte e desabilitadas por padrão quando `ENABLE_TEST_USERS=false`):
+
+| Login | Perfil Simulado | Grupos AD Injetados | Vínculo Local (`usuario_gerencias`) |
+| :--- | :--- | :--- | :--- |
+| **`teste.admin`** / **`teste.administrador`** | Administrador do Sistema | `["GLO-SEC-HCPE-SETISD", "Users"]` | `nivel='DIVGP_ADMIN'` *(Acesso Total + Logs e Backup)* |
+| **`teste.divgp`** | Gerente DIVGP | `["DIVGP", "Users"]` | `nivel='DIVGP_ADMIN'` *(Sem Logs e Backup)* |
+| **`teste.chefe.unidade`** | Chefe de Unidade | `["Users"]` | `nivel='UORG'`, `uorg_id=33` *(Travado na unidade)* |
+| **`teste.posto`** | Supervisor de Posto de Serviço | `["Users"]` | `nivel='POSTO'`, `uorg_id=33`, `posto_id=754` *(1 ou vários postos)* |
+| **`teste.colaborador`** | Colaborador Comum | `["Users"]` | Nenhum *(Sem gestão/lançamento)* |
+
+> **Nota sobre Precedência Híbrida (AD × Banco Local):** No modelo híbrido atual (Pilar 2 do Framework SETISD), o **Active Directory** autentica login/senha e informa os grupos corporativos (`GLO-SEC-HCPE-SETISD`, `DIVGP`/`DIGP`), enquanto a tabela local `usuario_gerencias` (tela `/gerentes`) define os vínculos de **Gerente DIVGP (`DIVGP_ADMIN`)**, **Chefe de Unidade (`UORG`)** e **Supervisor de Posto (`POSTO`)**. Usuários pertencentes ao grupo AD `GLO-SEC-HCPE-SETISD` recebem automaticamente permissão global de **Administrador do Sistema (`isSystemAdmin`)**, sobrepondo vínculos restritos de `UORG`/`POSTO`.
+
 ---
 
-## 2. Fluxo de Sessão e Tokens JWT
+## 2. Fluxo de Sessão, Enriquecimento RBAC e Tokens JWT
 
-1. **Login (`POST /api/auth/login`):**
+1. **Login (`POST /api/login`):**
    - Recebe `username` e `password`.
-   - Autentica no AD/LDAP ou via Mock.
-   - Em caso de sucesso, gera um **Access Token JWT** assinado com o segredo `JWT_SECRET`.
-   - Gera um **Refresh Token** de longa duração gravado com flag `HttpOnly` em cookie seguro.
+   - Autentica no AD/LDAP (ou conta de teste quando `ENABLE_TEST_USERS=true`, ou Mock offline).
+   - Em caso de sucesso, gera um **Access Token JWT** assinado com `JWT_SECRET` (preservando os grupos reais do usuário sem escalonamento automático quando `groups` estiver vazio).
+   - Gera um **Refresh Token** de longa duração gravado exclusivamente em cookie `HttpOnly`.
 
-2. **Autorização nas Requisições:**
-   - O cliente frontend envia o cabeçalho `Authorization: Bearer <token>` em todas as chamadas à API via interceptor do Axios (`frontend/src/services/api.ts`).
-   - O middleware `auth_handler.decode_token` valida a assinatura e expiração do token.
+2. **Perfil Híbrido (`GET /api/users/me`):**
+   - Combina os claims/grupos do Active Directory com o escopo local da tabela `usuario_gerencias` (`GerenciaProvider.get_user_scope`), retornando `gerencia_nivel` e `is_divgp_gerente`.
+   - No frontend (`frontend/src/stores/auth.ts`), distingue explicitamente:
+     - **`isSystemAdmin`**: estritamente grupo AD `GLO-SEC-HCPE-SETISD` ou usuários `admin`/`root`.
+     - **`isDivgp`**: `isSystemAdmin` ou grupo AD `DIVGP`/`DIVGP.`/`DIGP` ou perfil local `DIVGP_ADMIN`/`DIGP_ADMIN`.
 
-3. **Renovação Transparente (`POST /api/auth/refresh`):**
-   - Caso o Access Token expire, o frontend utiliza o Refresh Token para obter um novo token sem desconectar o usuário.
+3. **Autorização nas Requisições:**
+   - O cliente frontend envia `Authorization: Bearer <token>` via interceptor do Axios (`frontend/src/services/api.ts`).
+   - O middleware `auth_handler.decode_token` valida o token e `GradeController._validar_escopo_usuario` impede acesso/edição fora da unidade ou posto do gestor (`HTTP 403`).
+
+4. **Renovação Transparente (`POST /api/token/refresh`):**
+   - Caso o Access Token expire, o frontend utiliza o Refresh Token em cookie `HttpOnly` para renovar a sessão.
 
 ---
 
-## 3. Matriz de Perfis e Permissões (4 Papéis + Usuário Final)
+## 3. Matriz de Perfis, Permissões e Visibilidade de Menus
 
-| Perfil / Papel | Critério de Detecção | Permissões no Sistema |
+| Perfil / Papel | Critério de Detecção | Permissões e Escopo no Sistema |
 | :--- | :--- | :--- |
-| **1. Supervisor de Posto de Serviço** | Usuário cadastrado no nível `POSTO` | • Elabora manualmente ou copia escalas dos colaboradores do seu posto (`⚪ Em elaboração`).<br>• Consulta o **Painel de Conferência da Unidade (5.3)** e envia individualmente ou por lote para revisão da chefia da unidade (`🔵 Aguardando revisão`), mediante validação de carga horária e inconsistências (5.2).<br>• Visualiza a **Fonte Única de Férias** dos colaboradores (sem permissão de edição de férias). |
-| **2. Gerente da Unidade** | Usuário cadastrado no nível `UORG` / Unidade | • Inicia revisão (`🟣 Em revisão`) e valida as escalas dos postos de sua unidade.<br>• Se encontrar divergências: devolve para correção com justificativa obrigatória (`🟠 Devolvida para correção`).<br>• Estando em conformidade no **Painel de Conferência da Unidade**: encaminha individualmente ou o lote da unidade para a DIVGP (`🔷 Aguardando DIVGP`).<br>• Visualiza a **Fonte Única de Férias** dos colaboradores (sem permissão de edição de férias). |
-| **3. Gerente da DIVGP** | Usuário com nível `DIVGP_ADMIN` ou grupo AD `DIVGP` | • **Exclusividade na Gestão da Fonte Única de Férias:** Único perfil autorizado a cadastrar, importar em lote (planilha/CSV com pré-validação), alterar/corrigir ou excluir períodos de férias (`POST/PUT/DELETE /api/funcionarios/{id}/ferias` e `POST /api/funcionarios/ferias/importar-lote`), com reflexo automático nas escalas.<br>• Inicia análise técnica (`💠 Em análise DIVGP`), aprova (`🟡 Aprovada`), devolve para correção (`🟠 Devolvida para correção`), publica/republica cada unidade individualmente (`🟢 Publicada`) e reabre unidades para correção preservando o histórico de versões (`v1`, `v2`...). |
-| **4. Administrador do Sistema** | Usuário `admin` ou grupo AD `GLO-SEC-HCPE-SETISD` | • Acesso irrestrito a todas as funcionalidades do sistema (UORGs, postos, funcionários, atribuição de chefias/gerências, legendas, auditoria, cadastros, reabertura de escalas e unidades). |
-| **5. Consulta Pública / Colaborador (`/consulta-publica`)** | Acesso público sem login ou colaboradores autenticados | • Consulta pública sem exigência de autenticação em `/consulta-publica` (`/api/consulta-publica/*`).<br>• Visualiza **exclusivamente escalas publicadas** (`🟢 Publicada`) por Unidade, Posto de Serviço, Colaborador, Mês e Ano, com impressão A4 Paisagem, exportação em PDF e **Histórico de Escalas Publicadas (`Unidade \| Competência \| Versão \| Publicação`)**. |
+| **1. Supervisor de Posto de Serviço** | Usuário cadastrado no nível `POSTO` *(1 ou múltiplos postos)* | • Travado na unidade e no(s) posto(s) vinculados (`posto_ids`).<br>• Elabora/edita escalas apenas no(s) seu(s) posto(s) (`⚪ Em elaboração`) e envia individualmente ou por lote (filtrado pelo posto) para revisão da Chefia da Unidade (`🔵 Aguardando revisão`).<br>• Divergências parciais de carga horária no posto são exibidas em **modo informativo** (`⚠️ Alerta: Divergência de Carga Horária`, não impeditivo), mantendo apenas a obrigatoriedade de informar a **Carga Horária mensal** em cada escala antes de enviar.<br>• Visualiza a **Fonte Única de Férias** (somente leitura). |
+| **2. Chefe / Gerente da Unidade** | Usuário cadastrado no nível `UORG` / Unidade | • Travado na(s) sua(s) unidade(s) (bloqueado com `403` para outras unidades no backend e filtro travado no frontend).<br>• Revisa escalas dos postos (`🟣 Em revisão`), devolve com justificativa (`🟠 Devolvida`) ou encaminha direto à DIVGP (`🔷 Aguardando DIVGP`, inclusive com opção **"Enviar somente as escalas corretas"**).<br>• Unidades **sem Posto de Serviço** próprio não exigem a etapa de revisão e encaminham direto à DIVGP. |
+| **3. Gerente da DIVGP** | Nível local `DIVGP_ADMIN`/`DIGP_ADMIN` ou grupo AD `DIVGP`/`DIGP` | • Acesso global às unidades e aos cadastros operacionais (**Feriados**, **Legendas**, **Códigos de Escala**, **Cargos**, **Vínculos**).<br>• **Exclusividade na Gestão da Fonte Única de Férias** (cadastro, edição, exclusão e importação controlada em lote).<br>• Analisa (`💠 Em análise DIVGP`), aprova (`🟡 Aprovada`), devolve (`🟠 Devolvida`), publica/republica cada unidade independentemente (`🟢 Publicada`) preservando histórico (`v1`, `v2`...).<br>• **Não** acessa **Logs & Auditoria** nem **Backup do Banco**. |
+| **4. Administrador do Sistema** | Grupo AD `GLO-SEC-HCPE-SETISD`, `admin` ou `root` | • Alçada irrestrita sobre todas as funcionalidades, sendo o **único** perfil autorizado a visualizar e operar **Logs & Auditoria (`/audit-logs`)** e **Backup do Banco (`/admin`)**. |
+| **5. Consulta Pública / Colaborador (`/consulta-publica`)** | Acesso público sem login ou colaborador sem gerência | • Consulta pública sem login em `/consulta-publica` (`/api/consulta-publica/*`) exibindo **exclusivamente escalas publicadas** (`🟢 Publicada`), com impressão A4 Paisagem, PDF e Histórico de Versões Publicadas. |
+
+### 3.1. Matriz de Visibilidade de Menus Laterais e Proteção de Rotas
+
+| Menu / Rota | Administrador (`isSystemAdmin`) | Gerente DIVGP (`isDivgp`) | Chefe de Unidade (`UORG`) | Supervisor de Posto (`POSTO`) | Colaborador |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Home (`/`)**, **Escala (`/grade`)**, **Consulta Pública (`/consulta-publica`)** | ✅ | ✅ | ✅ *(sua unidade)* | ✅ *(seu(s) posto(s))* | ✅ *(consulta)* |
+| **Legendas (`/legendas`)** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Códigos de Escala (`/escalas`)** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Cargos (`/cargos`)** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Vínculos (`/vinculos`)** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Feriados (`/feriados`)** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Painel DIVGP (`/painel-divgp`)** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Gerentes (`/gerentes`)** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Logs & Auditoria (`/audit-logs`)** | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Backup do Banco (`/admin`)** | ✅ | ❌ | ❌ | ❌ | ❌ |
 
 ---
 

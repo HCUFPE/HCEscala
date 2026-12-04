@@ -65,8 +65,19 @@ class GerenciaController:
         if not gerencia:
             raise HTTPException(status_code=404, detail="Atribuição de gerência não encontrada.")
 
-        GerenciaController._validate_payload(data)
-        return await GerenciaProvider.update(session, id, data, login)
+        # Mesclar com os valores atuais para suportar atualizações parciais (ex: toggle ativo/inativo)
+        merged_data = {
+            "usuario": gerencia.usuario,
+            "nome": gerencia.nome,
+            "nivel": gerencia.nivel,
+            "uorg_id": gerencia.uorg_id,
+            "posto_id": gerencia.posto_id,
+            "ativo": gerencia.ativo,
+        }
+        merged_data.update({k: v for k, v in data.items() if v is not None or k in ("uorg_id", "posto_id", "ativo")})
+
+        GerenciaController._validate_payload(merged_data)
+        return await GerenciaProvider.update(session, id, merged_data, login)
 
     @staticmethod
     async def delete(session: AsyncSession, id: int, is_admin: bool = False) -> Dict[str, Any]:

@@ -124,10 +124,16 @@ class GradeController:
                         )
                     )
 
-        # Garantir que todas as datas do mês compreendidas nas férias vigentes contenham a marcação 'FE'
+        # Garantir que as datas do mês compreendidas nas férias vigentes (exceto domingos) contenham a marcação 'FE'
         for dia_num in range(1, last_day + 1):
             dia_dt = date(ano, mes, dia_num)
             if any(f.data_inicio <= dia_dt <= f.data_fim for f in ferias_vigentes):
+                if dia_dt.weekday() == 6:
+                    # Não colocar FE no domingo; remove caso tenha sido enviado
+                    if dia_num in dias_map:
+                        dias_list = [x for x in dias_list if int(x.get("dia", 0)) != dia_num]
+                        dias_map.pop(dia_num, None)
+                    continue
                 if dia_num in dias_map:
                     dias_map[dia_num]["legenda_sigla"] = "FE"
                     dias_map[dia_num]["escala_id"] = None
@@ -222,7 +228,7 @@ class GradeController:
             | {
                 "FE", "FERIAS", "FÉRIAS", "FR", "FD", "FD0", "FD6", "FD8", "FER", "FERIADO",
                 "F", "FOLGA", "ABONO", "AB", "LM", "LP", "LIC", "A", "AF", "FJ", "PC1",
-                "CH", "CH1", "CH2", "CH4", "CH6", "CH8", "CH12"
+                "CH", "CH1", "CH2", "CH4", "CH6", "CH8", "CH10", "CH12", "CH12D", "CH12N", "CH24", "AC"
             }
         )
 
@@ -320,6 +326,23 @@ class GradeController:
                         )
 
     @staticmethod
+    def _exigir_carga_horaria_informada(grade) -> float:
+        """
+        Garante que a escala possua Carga Horária mensal informada (> 0) antes de permitir envio/aprovação/publicação.
+        """
+        ch_inf = getattr(grade, "carga_horaria_informada", None)
+        if ch_inf is None or float(ch_inf) <= 0:
+            nome_func = grade.funcionario.nome if getattr(grade, "funcionario", None) else f"ID {grade.funcionario_id}"
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Não é possível enviar a escala de {nome_func}: a Carga Horária mensal não foi informada. "
+                    f"Abra a escala do colaborador e informe a Carga Horária antes de enviar."
+                )
+            )
+        return round(float(ch_inf), 1)
+
+    @staticmethod
     async def _validar_carga_horaria(
         session: AsyncSession,
         funcionario_id: int,
@@ -331,8 +354,17 @@ class GradeController:
         exigir_carga_completa_ou_justificativa: bool = False,
         observacao: Optional[str] = None,
         posto_id: Optional[int] = None,
-        grade_id_atual: Optional[int] = None
+        grade_id_atual: Optional[int] = None,
+        carga_horaria_informada: Optional[float] = None
     ):
+        """
+        Compara exclusivamente a carga horária calculada (soma dos turnos nos dias)
+        com a carga horária informada na escala (não compara com a carga contratual).
+        """
+        if carga_horaria_informada is None or float(carga_horaria_informada) <= 0:
+            return
+        carga_referencia = round(float(carga_horaria_informada), 1)
+
         if (dias is None or len(dias) == 0) and not exigir_carga_completa_ou_justificativa:
             return
 
@@ -351,7 +383,14 @@ class GradeController:
             )
         )
         res_fer = await session.execute(stmt_feriados)
-        feriados_dias = set(f.data.day for f in res_fer.scalars().all())
+        feriados_mes = res_fer.scalars().all()
+        feriados_oficiais_dias = {
+            f.data.day
+            for f in feriados_mes
+            if GradeProvider.is_feriado_oficial(f.tipo, f.nome)
+        }
+        vinculo_nome = func.vinculo.nome if getattr(func, "vinculo", None) else None
+        regime_regra = GradeProvider.obter_regime_regra_mensal(carga_semanal, vinculo_nome)
 
         escala_sigla = func.escala.sigla.upper() if func.escala and func.escala.sigla else ""
         escala_codigo = func.escala.codigo.upper() if func.escala and func.escala.codigo else ""
@@ -386,26 +425,34 @@ class GradeController:
         for og in outras_grades:
             todas_siglas.extend([od.legenda_sigla for od in og.dias if od.legenda_sigla])
 
-        horas_diarista = GradeProvider.obter_horas_diarista_colaborador(
-            todas_siglas, escala_sigla, carga_semanal
-        )
-        if horas_diarista > 0:
-            is_diarista = True
-        elif any((s or "").strip().upper() in GradeProvider.TURNOS_PLANTONISTA_MAP for s in todas_siglas):
+        if regime_regra is not None:
+            horas_diarista = 0.0
             is_diarista = False
-        elif is_diarista:
-            horas_diarista = round(carga_semanal / 5.0, 1)
+        else:
+            horas_diarista = GradeProvider.obter_horas_diarista_colaborador(
+                todas_siglas, escala_sigla, carga_semanal
+            )
+            if horas_diarista > 0:
+                is_diarista = True
+            elif any((s or "").strip().upper() in GradeProvider.TURNOS_PLANTONISTA_MAP for s in todas_siglas):
+                is_diarista = False
+            elif is_diarista:
+                horas_diarista = round(carga_semanal / 5.0, 1)
 
-        horas_ferias_padrao = round(carga_semanal / 5.0, 1) if carga_semanal == 24 else (
-            horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1)
-        )
+        if regime_regra == "ASSISTENCIAL_24H":
+            horas_ferias_padrao = 4.0
+        elif regime_regra in ("EBSERH_6H_SEG_SAB", "RJU_6H_SEG_SEX"):
+            horas_ferias_padrao = 6.0
+        else:
+            horas_ferias_padrao = (
+                horas_diarista if horas_diarista > 0 else round(carga_semanal / 5.0, 1)
+            )
         horas_abono_padrao = GradeProvider.obter_horas_abono_colaborador(
             siglas=todas_siglas,
             escala_padrao=escala_sigla,
             carga_horaria_semanal=carga_semanal,
             horas_diarista=horas_diarista
         )
-        tem_ferias_na_grade = any((s or "").strip().upper() in ("FE", "FERIAS", "FÉRIAS") for s in todas_siglas)
 
         # Calcular horas na grade sendo salva/alterada e nos dias úteis trabalhados
         horas_por_dia = {}
@@ -414,16 +461,20 @@ class GradeController:
             sig = d.get("legenda_sigla")
             if sig:
                 dia_num = int(d.get("dia", 0))
-                is_dia_util_semana = (1 <= dia_num <= last_day and date(ano, mes, dia_num).weekday() < 5)
-                horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
-                horas_diarista_dia = (
-                    horas_ferias_padrao
-                    if (sig.strip().upper() in ("FR", "FD", "FD0", "FER", "FERIADO") and carga_semanal == 24 and tem_ferias_na_grade)
-                    else horas_diarista
-                )
+                is_valid_day = (1 <= dia_num <= last_day)
+                dia_weekday = date(ano, mes, dia_num).weekday() if is_valid_day else 6
+                is_dia_util_semana = (is_valid_day and dia_weekday < 5)
+                if regime_regra == "ASSISTENCIAL_24H":
+                    horas_ferias_dia = 4.0 if (is_valid_day and dia_weekday < 6 and dia_num not in feriados_oficiais_dias) else 0.0
+                elif regime_regra == "EBSERH_6H_SEG_SAB":
+                    horas_ferias_dia = 6.0 if (is_valid_day and dia_weekday < 6 and dia_num not in feriados_oficiais_dias) else 0.0
+                elif regime_regra == "RJU_6H_SEG_SEX":
+                    horas_ferias_dia = 6.0 if (is_valid_day and dia_weekday < 5 and dia_num not in feriados_oficiais_dias) else 0.0
+                else:
+                    horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
                 h = GradeProvider.calcular_horas_turno(
                     sig,
-                    horas_diarista=horas_diarista_dia,
+                    horas_diarista=horas_diarista,
                     horas_ferias_dia=horas_ferias_dia,
                     is_dia_util_semana=is_dia_util_semana,
                     horas_abono_dia=horas_abono_padrao
@@ -432,12 +483,28 @@ class GradeController:
                 if dia_num:
                     horas_por_dia[dia_num] = horas_por_dia.get(dia_num, 0.0) + h
 
+        dias_ferias_atual = {
+            int(d.get("dia", 0))
+            for d in dias
+            if d.get("legenda_sigla") and str(d.get("legenda_sigla")).strip().upper() in ("FE", "FERIAS", "FÉRIAS")
+        }
         horas_outras = 0.0
         for og in outras_grades:
             for od in og.dias:
                 if od.legenda_sigla:
-                    is_dia_util_semana = (1 <= od.dia <= last_day and date(ano, mes, od.dia).weekday() < 5)
-                    horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
+                    if od.dia in dias_ferias_atual or od.legenda_sigla.strip().upper() in ("FE", "FERIAS", "FÉRIAS"):
+                        continue
+                    is_valid_day = (1 <= od.dia <= last_day)
+                    dia_weekday = date(ano, mes, od.dia).weekday() if is_valid_day else 6
+                    is_dia_util_semana = (is_valid_day and dia_weekday < 5)
+                    if regime_regra == "ASSISTENCIAL_24H":
+                        horas_ferias_dia = 4.0 if (is_valid_day and dia_weekday < 6 and od.dia not in feriados_oficiais_dias) else 0.0
+                    elif regime_regra == "EBSERH_6H_SEG_SAB":
+                        horas_ferias_dia = 6.0 if (is_valid_day and dia_weekday < 6 and od.dia not in feriados_oficiais_dias) else 0.0
+                    elif regime_regra == "RJU_6H_SEG_SEX":
+                        horas_ferias_dia = 6.0 if (is_valid_day and dia_weekday < 5 and od.dia not in feriados_oficiais_dias) else 0.0
+                    else:
+                        horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
                     h = GradeProvider.calcular_horas_turno(
                         od.legenda_sigla,
                         horas_diarista=horas_diarista,
@@ -448,36 +515,67 @@ class GradeController:
                     horas_outras += h
                     horas_por_dia[od.dia] = horas_por_dia.get(od.dia, 0.0) + h
 
-        dias_uteis = sum(
-            1
-            for d_num in range(1, last_day + 1)
-            if date(ano, mes, d_num).weekday() < 5
-            and (is_diarista or d_num not in feriados_dias or horas_por_dia.get(d_num, 0.0) > 0)
-        )
-        teto_mensal = GradeProvider.calcular_teto_mensal(carga_semanal, last_day, dias_uteis, is_diarista)
-
         total_acumulado = round(horas_grade + horas_outras, 1)
 
-        if total_acumulado > teto_mensal and not permitir_excedente:
-            excedente = round(total_acumulado - teto_mensal, 1)
+        if total_acumulado > carga_referencia and not permitir_excedente:
+            excedente = round(total_acumulado - carga_referencia, 1)
             raise HTTPException(
                 status_code=400,
-                detail=f"A escala totaliza {total_acumulado:.1f}h e ultrapassa a carga horária mensal contratual de {teto_mensal:.1f}h do colaborador {func.nome} ({func.cargo.nome}, {carga_semanal}h/sem). Excedente: +{excedente:.1f}h."
+                detail=f"A carga horária calculada totaliza {total_acumulado:.1f}h e ultrapassa a carga horária informada de {carga_referencia:.1f}h do colaborador {func.nome}. Excedente: +{excedente:.1f}h."
             )
 
         if exigir_carga_completa_ou_justificativa:
-            saldo_faltante = round(teto_mensal - total_acumulado, 1)
-            tolerancia_deficit = 1.0 if is_diarista else 12.0
+            saldo_faltante = round(carga_referencia - total_acumulado, 1)
             tem_justificativa = bool(observacao and len(observacao.strip()) >= 3)
-            if saldo_faltante > tolerancia_deficit and not tem_justificativa:
+            if saldo_faltante > 0 and not tem_justificativa:
                 raise HTTPException(
                     status_code=400,
                     detail=(
-                        f"Divergência de carga horária não justificada: a escala de {func.nome} ({func.cargo.nome}, {carga_semanal}h/sem) "
-                        f"possui {total_acumulado:.1f}h planejadas para um contrato mensal de {teto_mensal:.1f}h (faltam {saldo_faltante:.1f}h). "
+                        f"Divergência de carga horária não justificada: a escala de {func.nome} "
+                        f"possui {total_acumulado:.1f}h calculadas para a carga horária informada de {carga_referencia:.1f}h (faltam {saldo_faltante:.1f}h). "
                         f"Complete os turnos da escala ou registre uma justificativa no campo 'Observações' antes de enviar para aprovação."
                     )
                 )
+
+    @staticmethod
+    async def _validar_escopo_usuario(
+        session: AsyncSession,
+        username: Optional[str],
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False,
+        unidade_id: Optional[int] = None,
+        posto_id: Optional[int] = None,
+        acao: str = "lançar e gerenciar escalas"
+    ) -> Dict[str, Any]:
+        """
+        Garante que chefes de unidade ou supervisores de posto só consigam visualizar, lançar,
+        editar, copiar ou excluir escalas da(s) unidade(s)/posto(s) sob sua gestão.
+        Administradores/DIVGP têm acesso irrestrito.
+        """
+        if is_admin or not username:
+            return {"is_admin": True, "nivel": "DIVGP_ADMIN", "uorg_ids": None, "posto_ids": None}
+
+        scope = await GerenciaProvider.get_user_scope(session, username, user_groups)
+        if scope.get("is_admin"):
+            return scope
+
+        allowed_uorgs = set(scope.get("uorg_ids") or [])
+        if unidade_id is not None:
+            if not allowed_uorgs or int(unidade_id) not in allowed_uorgs:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Acesso negado: você só tem permissão para {acao} da sua unidade."
+                )
+
+        if posto_id is not None and scope.get("nivel") == "POSTO":
+            allowed_postos = set(scope.get("posto_ids") or [])
+            if allowed_postos and int(posto_id) not in allowed_postos:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Acesso negado: você só tem permissão para {acao} do seu posto de serviço."
+                )
+
+        return scope
 
     @staticmethod
     async def get_matrix(
@@ -490,14 +588,45 @@ class GradeController:
         status_filter: Optional[str] = None,
         apenas_publicadas: bool = False,
         posto_id: Optional[int] = None,
-        incluir_subordinadas: bool = True
+        incluir_subordinadas: bool = True,
+        username: Optional[str] = None,
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False
     ) -> List[Dict[str, Any]]:
         if mes < 1 or mes > 12:
             raise HTTPException(status_code=400, detail="Mês inválido. O mês deve estar entre 1 e 12.")
         if ano < 2000 or ano > 2100:
             raise HTTPException(status_code=400, detail="Ano inválido.")
 
-        return await GradeProvider.get_matrix_data(
+        scope = await GradeController._validar_escopo_usuario(
+            session=session,
+            username=username,
+            user_groups=user_groups,
+            is_admin=is_admin,
+            unidade_id=unidade_id,
+            posto_id=posto_id,
+            acao="visualizar escalas"
+        )
+
+        allowed_uorgs_set = None
+        allowed_postos_set = None
+        if not scope.get("is_admin"):
+            allowed_uorgs_list = list(scope.get("uorg_ids") or [])
+            if not allowed_uorgs_list:
+                return []
+            allowed_uorgs_set = set(allowed_uorgs_list)
+            if unidade_id is None and len(allowed_uorgs_list) == 1:
+                unidade_id = allowed_uorgs_list[0]
+                incluir_subordinadas = False
+            if scope.get("nivel") == "POSTO":
+                allowed_postos_list = list(scope.get("posto_ids") or [])
+                if not allowed_postos_list:
+                    return []
+                allowed_postos_set = set(allowed_postos_list)
+                if posto_id is None and len(allowed_postos_list) == 1:
+                    posto_id = allowed_postos_list[0]
+
+        rows = await GradeProvider.get_matrix_data(
             session=session,
             unidade_id=unidade_id,
             mes=mes,
@@ -510,28 +639,93 @@ class GradeController:
             incluir_subordinadas=incluir_subordinadas
         )
 
+        if allowed_uorgs_set is not None:
+            rows = [r for r in rows if r.get("unidade_id") in allowed_uorgs_set]
+        if allowed_postos_set is not None and posto_id is None:
+            rows = [
+                r for r in rows
+                if (r.get("posto_id") in allowed_postos_set)
+                or any(l.get("posto_id") in allowed_postos_set for l in (r.get("lotacoes_info") or []))
+            ]
+
+        return rows
+
     @staticmethod
     async def get_resumo_lote(
         session: AsyncSession,
-        unidade_id: int,
+        unidade_id: Optional[int],
         mes: int,
-        ano: int
+        ano: int,
+        username: Optional[str] = None,
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False,
+        posto_id: Optional[int] = None,
+        cargo_id: Optional[int] = None,
+        status_filter: Optional[str] = None,
+        apenas_publicadas: bool = False,
+        search_term: Optional[str] = None,
+        incluir_subordinadas: bool = False
     ) -> Dict[str, Any]:
         """
-        Analisa o conjunto de escalas de uma unidade para o Painel de Conferência da Unidade (5.3)
-        e Controle de Envio por Lote, retornando:
-        - Total de colaboradores
-        - Quantidade de escalas preenchidas
-        - Escalas pendentes
-        - Colaboradores com férias
-        - Colaboradores com divergência de carga horária (com detalhamento completo)
-        - Pendências de revisão
-        - Pendências impeditivas
+        Analisa o conjunto de escalas correspondente aos filtros ativos da tela de Gerenciamento de Escala
+        (unidade, subordinadas, posto, categoria/cargo, status, busca) para Controle de Envio/Publicação em Lote.
         """
         if mes < 1 or mes > 12 or ano < 2000 or ano > 2100:
             raise HTTPException(status_code=400, detail="Mês ou ano inválido.")
 
-        rows = await GradeProvider.get_matrix_data(session, unidade_id, mes, ano, incluir_subordinadas=False)
+        allowed_uorgs_set = None
+        allowed_postos_set = None
+        modo_posto_informativo = False
+        if username:
+            scope = await GradeController._validar_escopo_usuario(
+                session=session,
+                username=username,
+                user_groups=user_groups,
+                is_admin=is_admin,
+                unidade_id=unidade_id,
+                posto_id=posto_id,
+                acao="conferir o lote"
+            )
+            if not scope.get("is_admin"):
+                allowed_uorgs_list = list(scope.get("uorg_ids") or [])
+                if allowed_uorgs_list:
+                    allowed_uorgs_set = set(allowed_uorgs_list)
+                    if unidade_id is None and len(allowed_uorgs_list) == 1:
+                        unidade_id = allowed_uorgs_list[0]
+                        incluir_subordinadas = False
+                if scope.get("nivel") == "POSTO":
+                    modo_posto_informativo = True
+                    allowed_postos_list = list(scope.get("posto_ids") or [])
+                    allowed_postos_set = set(allowed_postos_list)
+                    if posto_id is None and len(allowed_postos_list) == 1:
+                        posto_id = allowed_postos_list[0]
+
+        unidade_tem_postos_servico = (
+            await GerenciaProvider.unidade_tem_postos_servico(session, unidade_id)
+            if unidade_id is not None
+            else (posto_id is not None)
+        )
+
+        rows = await GradeProvider.get_matrix_data(
+            session=session,
+            unidade_id=unidade_id,
+            mes=mes,
+            ano=ano,
+            cargo_id=cargo_id,
+            search_term=search_term,
+            status_filter=status_filter,
+            apenas_publicadas=apenas_publicadas,
+            posto_id=posto_id,
+            incluir_subordinadas=incluir_subordinadas if unidade_id is not None else False
+        )
+        if allowed_uorgs_set is not None:
+            rows = [r for r in rows if r.get("unidade_id") in allowed_uorgs_set]
+        if allowed_postos_set is not None and posto_id is None:
+            rows = [
+                r for r in rows
+                if (r.get("posto_id") in allowed_postos_set)
+                or any(l.get("posto_id") in allowed_postos_set for l in (r.get("lotacoes_info") or []))
+            ]
         total_colaboradores = len(rows)
         sem_escala = []
         divergentes_ch = []
@@ -600,8 +794,8 @@ class GradeController:
             # 3. Pendências de revisão (escalas aguardando revisão, em revisão, em elaboração ou devolvidas)
             if status in ("Rascunho", "Em_Elaboracao", "Enviada_Superior", "Enviada", "Aguardando_Revisao", "Em_Revisao", "Devolvida", "Devolvida_Correcao"):
                 etapa_label = {
-                    "Rascunho": "Em elaboração (aguardando envio à chefia)",
-                    "Em_Elaboracao": "Em elaboração (aguardando envio à chefia)",
+                    "Rascunho": "Em elaboração (aguardando envio à chefia)" if unidade_tem_postos_servico else "Em elaboração (aguardando envio à DIVGP)",
+                    "Em_Elaboracao": "Em elaboração (aguardando envio à chefia)" if unidade_tem_postos_servico else "Em elaboração (aguardando envio à DIVGP)",
                     "Enviada_Superior": "Aguardando revisão da chefia da unidade",
                     "Enviada": "Aguardando revisão da chefia da unidade",
                     "Aguardando_Revisao": "Aguardando revisão da chefia da unidade",
@@ -637,12 +831,51 @@ class GradeController:
                     "justificativa_devolucao": r.get("justificativa_devolucao") or r.get("observacao")
                 })
 
+            # 3.1 Obrigatoriedade de Carga Horária Informada para envio da escala (inclusive para Supervisor de Posto)
+            ch_informada_row = r.get("carga_horaria_informada")
+            if ch_informada_row is None or float(ch_informada_row or 0) <= 0:
+                pendencias_impeditivas.append({
+                    "grade_id": r["grade_id"],
+                    "funcionario_id": r["funcionario_id"],
+                    "matricula": r["matricula"],
+                    "nome": r["nome"],
+                    "cargo": r["cargo"],
+                    "tipo": "CARGA_HORARIA_NAO_INFORMADA",
+                    "motivo": "Carga Horária mensal não informada no cadastro da escala. Informe a Carga Horária antes de enviar.",
+                    "detalhamento": f"Calculada: {r.get('total_horas_escaladas', 0)}h | Informada: Não preenchida"
+                })
+                continue
+
+            # Verificar se há conflito de duplicidade no mesmo dia com outra unidade sinalizado na linha
+            alertas_bloqueantes_row = []
+            for alerta in (r.get("alertas_inconsistencias") or []):
+                if alerta.get("codigo") in ("DUPLICIDADE_MESMO_DIA", "CODIGO_INCOMPATIVEL", "FERIAS_CONFLITO"):
+                    alertas_bloqueantes_row.append({
+                        "grade_id": r["grade_id"],
+                        "funcionario_id": r["funcionario_id"],
+                        "matricula": r["matricula"],
+                        "nome": r["nome"],
+                        "cargo": r["cargo"],
+                        "tipo": alerta.get("codigo"),
+                        "motivo": alerta.get("mensagem"),
+                        "detalhamento": alerta.get("detalhe") or alerta.get("mensagem")
+                    })
+            if alertas_bloqueantes_row:
+                pendencias_impeditivas.extend(alertas_bloqueantes_row)
+
             # 4. Colaboradores com divergência de carga horária (todas + bloqueantes)
+            # Para Supervisor de Posto (modo_posto_informativo), divergências de carga horária e escalas
+            # sem preenchimento são apenas informativas (não impeditivas), pois o colaborador pode completar
+            # sua jornada em outros postos da unidade, cabendo a conferência consolidada à Chefia da Unidade.
             detalhamento_ch = r.get("detalhamento_carga_horaria") or (
-                f"Planejado: {r.get('total_horas_escaladas', 0)}h | Contratual: {r.get('carga_horaria_mensal_teto', 0)}h "
-                f"({r.get('carga_horaria_semanal', 40)}h/sem)"
+                f"Calculada: {r.get('total_horas_escaladas', 0)}h | Informada: {r.get('carga_horaria_informada') or r.get('carga_horaria_mensal_teto', 0)}h"
             )
             if r.get("ultrapassou_carga_horaria"):
+                motivo_exc = (
+                    f"Informativo: carga calculada acima da informada ({r.get('total_horas_escaladas', 0)}h / {r.get('carga_horaria_mensal_teto', 0)}h — conferência final pela Chefia da Unidade)"
+                    if modo_posto_informativo
+                    else f"Excedente de +{r.get('horas_excedentes', 0)}h acima da carga horária informada ({r.get('total_horas_escaladas', 0)}h / {r.get('carga_horaria_mensal_teto', 0)}h)"
+                )
                 item_div = {
                     "grade_id": r["grade_id"],
                     "funcionario_id": r["funcionario_id"],
@@ -657,28 +890,47 @@ class GradeController:
                     "tem_justificativa": bool(r.get("tem_justificativa")),
                     "observacao": r.get("observacao"),
                     "detalhamento": detalhamento_ch,
-                    "impeditiva": True,
-                    "motivo": f"Excedente de +{r.get('horas_excedentes', 0)}h acima da carga contratual ({r.get('total_horas_escaladas', 0)}h / {r.get('carga_horaria_mensal_teto', 0)}h)"
+                    "impeditiva": not modo_posto_informativo,
+                    "motivo": motivo_exc
                 }
-                divergentes_ch.append(item_div)
                 todas_divergencias_ch.append(item_div)
-                pendencias_impeditivas.append({
-                    "grade_id": r["grade_id"],
-                    "funcionario_id": r["funcionario_id"],
-                    "matricula": r["matricula"],
-                    "nome": r["nome"],
-                    "cargo": r["cargo"],
-                    "tipo": "CARGA_HORARIA_EXCEDIDA",
-                    "motivo": item_div["motivo"],
-                    "detalhamento": detalhamento_ch
-                })
+                if modo_posto_informativo:
+                    prontas_envio.append({
+                        "grade_id": r["grade_id"],
+                        "funcionario_id": r["funcionario_id"],
+                        "matricula": r["matricula"],
+                        "nome": r["nome"],
+                        "cargo": r["cargo"],
+                        "status": status,
+                        "enviado_por": r.get("enviado_por"),
+                        "data_envio": r.get("data_envio"),
+                        "revisado_por": r.get("revisado_por"),
+                        "data_revisao": r.get("data_revisao"),
+                        "aprovado_por": r.get("aprovado_por"),
+                        "data_aprovacao": r.get("data_aprovacao")
+                    })
+                else:
+                    divergentes_ch.append(item_div)
+                    pendencias_impeditivas.append({
+                        "grade_id": r["grade_id"],
+                        "funcionario_id": r["funcionario_id"],
+                        "matricula": r["matricula"],
+                        "nome": r["nome"],
+                        "cargo": r["cargo"],
+                        "tipo": "CARGA_HORARIA_EXCEDIDA",
+                        "motivo": item_div["motivo"],
+                        "detalhamento": detalhamento_ch
+                    })
             elif r.get("incompleta_carga_horaria"):
                 tem_just = bool(r.get("tem_justificativa"))
-                motivo_def = (
-                    f"Déficit de -{r.get('saldo_horas', 0)}h justificado nas observações ({r.get('observacao')})"
-                    if tem_just
-                    else f"Déficit de -{r.get('saldo_horas', 0)}h sem justificativa nas observações"
-                )
+                if modo_posto_informativo:
+                    motivo_def = f"Informativo: carga parcial no posto ({r.get('total_horas_escaladas', 0)}h / {r.get('carga_horaria_mensal_teto', 0)}h — o restante pode ser cumprido em outros postos)"
+                else:
+                    motivo_def = (
+                        f"Déficit de -{r.get('saldo_horas', 0)}h justificado nas observações ({r.get('observacao')})"
+                        if tem_just
+                        else f"Déficit de -{r.get('saldo_horas', 0)}h sem justificativa nas observações"
+                    )
                 item_div = {
                     "grade_id": r["grade_id"],
                     "funcionario_id": r["funcionario_id"],
@@ -693,11 +945,26 @@ class GradeController:
                     "tem_justificativa": tem_just,
                     "observacao": r.get("observacao"),
                     "detalhamento": detalhamento_ch,
-                    "impeditiva": not tem_just,
+                    "impeditiva": (not tem_just) and (not modo_posto_informativo),
                     "motivo": motivo_def
                 }
                 todas_divergencias_ch.append(item_div)
-                if not tem_just:
+                if modo_posto_informativo:
+                    prontas_envio.append({
+                        "grade_id": r["grade_id"],
+                        "funcionario_id": r["funcionario_id"],
+                        "matricula": r["matricula"],
+                        "nome": r["nome"],
+                        "cargo": r["cargo"],
+                        "status": status,
+                        "enviado_por": r.get("enviado_por"),
+                        "data_envio": r.get("data_envio"),
+                        "revisado_por": r.get("revisado_por"),
+                        "data_revisao": r.get("data_revisao"),
+                        "aprovado_por": r.get("aprovado_por"),
+                        "data_aprovacao": r.get("data_aprovacao")
+                    })
+                elif not tem_just:
                     divergentes_ch.append(item_div)
                     pendencias_impeditivas.append({
                         "grade_id": r["grade_id"],
@@ -709,12 +976,13 @@ class GradeController:
                         "motivo": motivo_def,
                         "detalhamento": detalhamento_ch
                     })
-                else:
+                elif not alertas_bloqueantes_row:
                     prontas_envio.append({
                         "grade_id": r["grade_id"],
                         "funcionario_id": r["funcionario_id"],
                         "matricula": r["matricula"],
                         "nome": r["nome"],
+                        "cargo": r["cargo"],
                         "status": status,
                         "enviado_por": r.get("enviado_por"),
                         "data_envio": r.get("data_envio"),
@@ -723,12 +991,13 @@ class GradeController:
                         "aprovado_por": r.get("aprovado_por"),
                         "data_aprovacao": r.get("data_aprovacao")
                     })
-            else:
+            elif modo_posto_informativo or not alertas_bloqueantes_row:
                 prontas_envio.append({
                     "grade_id": r["grade_id"],
                     "funcionario_id": r["funcionario_id"],
                     "matricula": r["matricula"],
                     "nome": r["nome"],
+                    "cargo": r["cargo"],
                     "status": status,
                     "enviado_por": r.get("enviado_por"),
                     "data_envio": r.get("data_envio"),
@@ -738,26 +1007,33 @@ class GradeController:
                     "data_aprovacao": r.get("data_aprovacao")
                 })
 
-            # Verificar se há conflito de duplicidade no mesmo dia com outra unidade sinalizado na linha
-            for alerta in (r.get("alertas_inconsistencias") or []):
-                if alerta.get("codigo") in ("DUPLICIDADE_MESMO_DIA", "CODIGO_INCOMPATIVEL", "FERIAS_CONFLITO"):
-                    pendencias_impeditivas.append({
-                        "grade_id": r["grade_id"],
-                        "funcionario_id": r["funcionario_id"],
-                        "matricula": r["matricula"],
-                        "nome": r["nome"],
-                        "cargo": r["cargo"],
-                        "tipo": alerta.get("codigo"),
-                        "motivo": alerta.get("mensagem"),
-                        "detalhamento": alerta.get("detalhe") or alerta.get("mensagem")
-                    })
+        if modo_posto_informativo:
+            pendencias_impeditivas = [
+                p for p in pendencias_impeditivas
+                if p.get("tipo") == "CARGA_HORARIA_NAO_INFORMADA"
+            ]
+
+        prontas_envio_divgp = [
+            p for p in prontas_envio
+            if p.get("status") not in ("Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada", "Publicada")
+        ]
+        ja_na_divgp = [
+            p for p in prontas_envio
+            if p.get("status") in ("Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada")
+        ]
 
         lote_completo = (total_colaboradores > 0) and (len(sem_escala) == 0) and (len(pendencias_impeditivas) == 0)
-        possui_impedimento_bloqueante = (len(pendencias_impeditivas) > 0) or (len(prontas_envio) == 0 and len(publicadas) < total_colaboradores)
+        possui_impedimento_bloqueante = (
+            len(pendencias_impeditivas) > 0
+            if modo_posto_informativo
+            else ((len(pendencias_impeditivas) > 0) or (len(prontas_envio) == 0 and len(publicadas) < total_colaboradores))
+        )
         possui_alerta_incompleto = (len(sem_escala) > 0) or (len(escalas_incompletas) > 0)
 
         return {
             "unidade_id": unidade_id,
+            "unidade_tem_postos_servico": unidade_tem_postos_servico,
+            "modo_posto_informativo": modo_posto_informativo,
             "mes": mes,
             "ano": ano,
             "total_colaboradores": total_colaboradores,
@@ -770,6 +1046,8 @@ class GradeController:
             "total_pendencias_impeditivas": len(pendencias_impeditivas),
             "total_escalas_incompletas": len(escalas_incompletas),
             "total_prontas_envio": len(prontas_envio),
+            "total_prontas_envio_divgp": len(prontas_envio_divgp),
+            "total_ja_na_divgp": len(ja_na_divgp),
             "total_publicadas": len(publicadas),
             "total_sem_escala": len(sem_escala),
             "total_devolvidas": len(devolvidas),
@@ -784,7 +1062,8 @@ class GradeController:
             "pendencias_impeditivas": pendencias_impeditivas,
             "escalas_incompletas": escalas_incompletas,
             "devolvidas": devolvidas,
-            "prontas_envio": prontas_envio
+            "prontas_envio": prontas_envio,
+            "prontas_envio_divgp": prontas_envio_divgp
         }
 
     @staticmethod
@@ -806,7 +1085,14 @@ class GradeController:
         return await GradeProvider.get_historico_lote_unidade(session, unidade_id, mes, ano)
 
     @staticmethod
-    async def enviar_superior(session: AsyncSession, id: int, username: str, observacao: Optional[str] = None):
+    async def enviar_superior(
+        session: AsyncSession,
+        id: int,
+        username: str,
+        observacao: Optional[str] = None,
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False
+    ):
         """
         Libera/encaminha a escala individual para o superior imediato (UORG Pai).
         """
@@ -814,24 +1100,40 @@ class GradeController:
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
 
+        scope = await GradeController._validar_escopo_usuario(
+            session=session,
+            username=username,
+            user_groups=user_groups,
+            is_admin=is_admin,
+            unidade_id=grade.uorg_id,
+            posto_id=grade.posto_id,
+            acao="encaminhar escalas para revisão"
+        )
+
         if grade.status == "Publicada":
             raise HTTPException(status_code=400, detail="Esta grade já foi homologada e publicada pela DIVGP.")
 
+        GradeController._exigir_carga_horaria_informada(grade)
         status_ant = grade.status
-        # Validar carga horária antes de liberar para o superior (exige carga contratual ou justificativa)
         obs_efetiva = observacao if (observacao and observacao.strip()) else grade.observacao
-        dias_dict = [{"dia": d.dia, "legenda_sigla": d.legenda_sigla} for d in grade.dias]
-        await GradeController._validar_carga_horaria(
-            session=session,
-            funcionario_id=grade.funcionario_id,
-            unidade_id=grade.uorg_id,
-            mes=grade.mes,
-            ano=grade.ano,
-            dias=dias_dict,
-            permitir_excedente=False,
-            exigir_carga_completa_ou_justificativa=True,
-            observacao=obs_efetiva
-        )
+        # Para Supervisor de Posto, carga horária incompleta é apenas informativa (pode ser completada em outros postos)
+        is_supervisor_posto = (not scope.get("is_admin") and scope.get("nivel") == "POSTO")
+        if not is_supervisor_posto:
+            dias_dict = [{"dia": d.dia, "legenda_sigla": d.legenda_sigla} for d in grade.dias]
+            await GradeController._validar_carga_horaria(
+                session=session,
+                funcionario_id=grade.funcionario_id,
+                unidade_id=grade.uorg_id,
+                mes=grade.mes,
+                ano=grade.ano,
+                dias=dias_dict,
+                permitir_excedente=False,
+                exigir_carga_completa_ou_justificativa=True,
+                observacao=obs_efetiva,
+                posto_id=grade.posto_id,
+                grade_id_atual=grade.id,
+                carga_horaria_informada=grade.carga_horaria_informada
+            )
 
         atualizada = await GradeProvider.enviar_superior(session, id, username, observacao)
         await registrar_log(
@@ -855,81 +1157,197 @@ class GradeController:
     @staticmethod
     async def enviar_lote_superior(
         session: AsyncSession,
-        unidade_id: int,
+        unidade_id: Optional[int],
         mes: int,
         ano: int,
         username: str,
         forcar_envio_incompleto: bool = False,
-        justificativa_lote: Optional[str] = None
+        justificativa_lote: Optional[str] = None,
+        apenas_corretas: bool = False,
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False,
+        posto_id: Optional[int] = None,
+        cargo_id: Optional[int] = None,
+        status_filter: Optional[str] = None,
+        apenas_publicadas: bool = False,
+        search_term: Optional[str] = None,
+        incluir_subordinadas: bool = False
     ):
         """
-        Libera/encaminha em lote o conjunto de escalas de uma UORG para a chefia superior imediata.
-        Impede envio com divergências de carga horária não justificadas e impede/alerta sobre envio incompleto
-        (colaboradores da unidade sem escala preenchida).
+        Libera/encaminha em lote as escalas correspondentes aos filtros ativos da tela
+        para a chefia superior imediata (Aguardando revisão).
         """
-        resumo = await GradeController.get_resumo_lote(session, unidade_id, mes, ano)
+        scope = await GradeController._validar_escopo_usuario(
+            session=session,
+            username=username,
+            user_groups=user_groups,
+            is_admin=is_admin,
+            unidade_id=unidade_id,
+            posto_id=posto_id,
+            acao="encaminhar lotes para revisão"
+        )
+        posto_ids_filtro: Optional[List[int]] = None
+        if posto_id is not None:
+            posto_ids_filtro = [int(posto_id)]
+        elif not scope.get("is_admin") and scope.get("nivel") == "POSTO":
+            posto_ids_filtro = [int(pid) for pid in (scope.get("posto_ids") or [])]
+
+        resumo = await GradeController.get_resumo_lote(
+            session, unidade_id, mes, ano,
+            username=username, user_groups=user_groups, is_admin=is_admin,
+            posto_id=posto_id,
+            cargo_id=cargo_id,
+            status_filter=status_filter,
+            apenas_publicadas=apenas_publicadas,
+            search_term=search_term,
+            incluir_subordinadas=incluir_subordinadas
+        )
 
         if resumo["total_colaboradores"] == 0:
             raise HTTPException(
                 status_code=400,
-                detail="Nenhum colaborador lotado nesta unidade para o período selecionado."
+                detail="Nenhum colaborador encontrado para os filtros selecionados."
             )
 
-        if resumo["total_divergentes_ch"] > 0:
-            divergentes = [f"{d['nome']} ({d['motivo']})" for d in resumo["divergentes_ch"]]
-            lista_str = "; ".join(divergentes[:5])
-            mais_str = f" e mais {len(divergentes) - 5} colaborador(es)" if len(divergentes) > 5 else ""
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Envio do lote impedido: existem {len(divergentes)} escala(s) com divergência de carga horária não justificada: "
-                    f"{lista_str}{mais_str}. Corrija os turnos ou informe uma justificativa nas observações da escala."
+        elegiveis = resumo.get("prontas_envio_divgp") or resumo["prontas_envio"]
+        grade_ids_filtro: Optional[List[int]] = None
+        modo_posto_informativo = bool(resumo.get("modo_posto_informativo"))
+        sem_ch_informada_list = [
+            p for p in (resumo.get("pendencias_impeditivas") or [])
+            if p.get("tipo") == "CARGA_HORARIA_NAO_INFORMADA"
+        ]
+
+        if apenas_corretas:
+            if not elegiveis:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Não há escalas corretas/válidas (com Carga Horária informada) prontas para envio com os filtros selecionados."
                 )
-            )
-
-        if resumo["total_sem_escala"] > 0 and not forcar_envio_incompleto:
-            faltantes = [f"{s['nome']} ({s['motivo']})" for s in resumo["sem_escala"]]
-            lista_str = "; ".join(faltantes[:5])
-            mais_str = f" e mais {len(faltantes) - 5} colaborador(es)" if len(faltantes) > 5 else ""
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Envio de lote incompleto: existem {len(faltantes)} colaborador(es) na unidade sem escala preenchida ({lista_str}{mais_str}). "
-                    f"Preencha todas as escalas do conjunto da unidade ou confirme o envio parcial justificado."
+            grade_ids_filtro = [p["grade_id"] for p in elegiveis if p.get("grade_id")]
+        elif modo_posto_informativo:
+            if sem_ch_informada_list:
+                nomes = [p["nome"] for p in sem_ch_informada_list]
+                lista_str = "; ".join(nomes[:5])
+                mais_str = f" e mais {len(nomes) - 5} colaborador(es)" if len(nomes) > 5 else ""
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Envio impedido: existem {len(nomes)} escala(s) sem Carga Horária informada ({lista_str}{mais_str}). "
+                        f"Informe a Carga Horária mensal em cada escala antes de enviar ou selecione a opção de enviar somente as escalas corretas."
+                    )
                 )
-            )
+            if not elegiveis:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Não há escalas preenchidas prontas para envio à chefia da unidade com os filtros selecionados."
+                )
+            grade_ids_filtro = [p["grade_id"] for p in elegiveis if p.get("grade_id")]
+        else:
+            if sem_ch_informada_list:
+                nomes = [p["nome"] for p in sem_ch_informada_list]
+                lista_str = "; ".join(nomes[:5])
+                mais_str = f" e mais {len(nomes) - 5} colaborador(es)" if len(nomes) > 5 else ""
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Envio do lote impedido: existem {len(nomes)} escala(s) sem Carga Horária informada ({lista_str}{mais_str}). "
+                        f"Informe a Carga Horária mensal em cada escala antes de enviar ou marque a opção de enviar somente as escalas corretas."
+                    )
+                )
+            if resumo["total_divergentes_ch"] > 0:
+                divergentes = [f"{d['nome']} ({d['motivo']})" for d in resumo["divergentes_ch"]]
+                lista_str = "; ".join(divergentes[:5])
+                mais_str = f" e mais {len(divergentes) - 5} colaborador(es)" if len(divergentes) > 5 else ""
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Envio do lote impedido: existem {len(divergentes)} escala(s) com divergência de carga horária não justificada: "
+                        f"{lista_str}{mais_str}. Corrija os turnos, informe uma justificativa nas observações ou marque a opção de enviar somente as escalas corretas."
+                    )
+                )
 
-        if resumo["total_prontas_envio"] == 0:
-            raise HTTPException(
-                status_code=400,
-                detail="Não há escalas pendentes prontas para envio nesta unidade."
-            )
+            if resumo["total_sem_escala"] > 0 and not forcar_envio_incompleto:
+                faltantes = [f"{s['nome']} ({s['motivo']})" for s in resumo["sem_escala"]]
+                lista_str = "; ".join(faltantes[:5])
+                mais_str = f" e mais {len(faltantes) - 5} colaborador(es)" if len(faltantes) > 5 else ""
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Envio de lote incompleto: existem {len(faltantes)} colaborador(es) no filtro atual sem escala preenchida ({lista_str}{mais_str}). "
+                        f"Preencha todas as escalas, confirme o envio parcial justificado ou envie somente as escalas corretas."
+                    )
+                )
+
+            if resumo["total_prontas_envio"] == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Não há escalas pendentes prontas para envio com os filtros selecionados."
+                )
+
+            grade_ids_filtro = [p["grade_id"] for p in elegiveis if p.get("grade_id")]
 
         agora = datetime.now()
-        total = await GradeProvider.enviar_lote_superior(
-            session, unidade_id, mes, ano, username, justificativa_lote=justificativa_lote
+        justif_efetiva = justificativa_lote or (
+            "Envio parcial em lote (somente escalas corretas) para revisão da chefia"
+            if apenas_corretas else None
         )
+        total = await GradeProvider.enviar_lote_superior(
+            session, unidade_id, mes, ano, username,
+            justificativa_lote=justif_efetiva,
+            posto_ids=posto_ids_filtro,
+            grade_ids=grade_ids_filtro
+        )
+        if total == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Não há novas escalas pendentes prontas para envio com os filtros selecionados."
+            )
+
+        ids_impeditivos = {p["funcionario_id"] for p in resumo["pendencias_impeditivas"]}
+        total_ignoradas = resumo["total_sem_escala"] + len(ids_impeditivos)
         await registrar_log(
             session=session,
             usuario=username,
             tela="Gestão de Escalas",
             tabela="grades_lote",
             operacao="ENVIO_LOTE_REVISAO",
-            registro_id=f"{unidade_id}:{mes}:{ano}",
+            registro_id=f"{unidade_id or 'MULTI'}:{mes}:{ano}",
             dados_anteriores={"total_prontas": resumo["total_prontas_envio"], "total_sem_escala": resumo["total_sem_escala"]},
             dados_posteriores={
                 "status_lote": "Enviada_Superior",
                 "total_enviadas": total,
+                "apenas_corretas": apenas_corretas,
+                "total_ignoradas": total_ignoradas if apenas_corretas else 0,
                 "enviado_por": username,
                 "data_envio": agora.isoformat(),
                 "lote_completo": resumo["lote_completo"],
-                "justificativa_lote": justificativa_lote
+                "justificativa_lote": justif_efetiva,
+                "filtros": {
+                    "unidade_id": unidade_id,
+                    "posto_id": posto_id,
+                    "cargo_id": cargo_id,
+                    "status": status_filter,
+                    "search": search_term,
+                    "incluir_subordinadas": incluir_subordinadas
+                }
             }
         )
         await session.commit()
+        if apenas_corretas:
+            qtd_colabs = len(grade_ids_filtro or [])
+            msg = (
+                f"Envio seletivo (somente corretas): {total} escala(s) "
+                f"enviada(s) para revisão da chefia por {username} em {agora.strftime('%d/%m/%Y %H:%M')}."
+            )
+            if total_ignoradas > 0:
+                msg += f" {total_ignoradas} colaborador(es) com pendências ou sem escala permaneceram para ajuste."
+        else:
+            msg = f"Lote de {total} escala(s) enviado para revisão da chefia por {username} em {agora.strftime('%d/%m/%Y %H:%M')}."
         return {
-            "message": f"Lote de {total} escala(s) enviado para revisão da chefia da unidade por {username} em {agora.strftime('%d/%m/%Y %H:%M')}.",
+            "message": msg,
             "total": total,
+            "apenas_corretas": apenas_corretas,
+            "total_ignoradas": total_ignoradas if apenas_corretas else 0,
             "enviado_por": username,
             "data_envio": agora.isoformat(),
             "lote_completo": resumo["lote_completo"],
@@ -987,6 +1405,7 @@ class GradeController:
                 detail="Apenas a chefia da unidade (ou a DIVGP) pode encaminhar a escala para a DIVGP."
             )
 
+        GradeController._exigir_carga_horaria_informada(grade)
         status_ant = grade.status
         obs_efetiva = observacao if (observacao and observacao.strip()) else grade.observacao
         dias_dict = [{"dia": d.dia, "legenda_sigla": d.legenda_sigla} for d in grade.dias]
@@ -999,7 +1418,10 @@ class GradeController:
             dias=dias_dict,
             permitir_excedente=is_admin,
             exigir_carga_completa_ou_justificativa=True,
-            observacao=obs_efetiva
+            observacao=obs_efetiva,
+            posto_id=grade.posto_id,
+            grade_id_atual=grade.id,
+            carga_horaria_informada=grade.carga_horaria_informada
         )
         atualizada = await GradeProvider.enviar_divgp(session, id, username, observacao)
         await registrar_log(
@@ -1022,94 +1444,194 @@ class GradeController:
     @staticmethod
     async def enviar_lote_divgp(
         session: AsyncSession,
-        unidade_id: int,
+        unidade_id: Optional[int],
         mes: int,
         ano: int,
         username: str,
         user_groups: List[str] = None,
         is_admin: bool = False,
         forcar_envio_incompleto: bool = False,
-        justificativa_lote: Optional[str] = None
+        justificativa_lote: Optional[str] = None,
+        apenas_corretas: bool = False,
+        posto_id: Optional[int] = None,
+        cargo_id: Optional[int] = None,
+        status_filter: Optional[str] = None,
+        apenas_publicadas: bool = False,
+        search_term: Optional[str] = None,
+        incluir_subordinadas: bool = False
     ):
         """
-        Chefia da unidade encaminha em lote as escalas da unidade para a DIVGP ('Aguardando_DIVGP' — Aguardando DIVGP).
-        Impede ou alerta sobre envio incompleto e registra quem revisou/enviou e a data/hora.
+        Chefia da unidade (ou DIVGP) encaminha em lote as escalas correspondentes aos filtros ativos
+        para a DIVGP ('Aguardando_DIVGP' — Aguardando DIVGP).
         """
-        is_top = await GerenciaProvider.is_top_level_manager(session, username, unidade_id, user_groups)
-        if not is_top and not is_admin:
-            raise HTTPException(
-                status_code=403,
-                detail="Apenas a chefia da unidade (ou a DIVGP) pode encaminhar o lote de escalas para a DIVGP."
-            )
+        if unidade_id is not None:
+            is_top = await GerenciaProvider.is_top_level_manager(session, username, unidade_id, user_groups)
+            if not is_top and not is_admin:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Apenas a chefia da unidade (ou a DIVGP) pode encaminhar o lote de escalas para a DIVGP."
+                )
+        elif not is_admin:
+            scope_check = await GerenciaProvider.get_user_scope(session, username, user_groups or [])
+            if scope_check.get("nivel") not in ("UORG", "UNIDADE", "SETOR", "DIVGP_ADMIN") and not scope_check.get("is_admin"):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Apenas a chefia da unidade (ou a DIVGP) pode encaminhar o lote de escalas para a DIVGP."
+                )
 
-        resumo = await GradeController.get_resumo_lote(session, unidade_id, mes, ano)
+        resumo = await GradeController.get_resumo_lote(
+            session, unidade_id, mes, ano,
+            username=username, user_groups=user_groups, is_admin=is_admin,
+            posto_id=posto_id,
+            cargo_id=cargo_id,
+            status_filter=status_filter,
+            apenas_publicadas=apenas_publicadas,
+            search_term=search_term,
+            incluir_subordinadas=incluir_subordinadas
+        )
 
         if resumo["total_colaboradores"] == 0:
             raise HTTPException(
                 status_code=400,
-                detail="Nenhum colaborador lotado nesta unidade para o período selecionado."
+                detail="Nenhum colaborador encontrado para os filtros selecionados."
             )
 
-        divergentes = []
-        for d in resumo["divergentes_ch"]:
-            if "Excedente" in d["motivo"] and is_admin:
-                continue
-            divergentes.append(f"{d['nome']} ({d['motivo']})")
+        elegiveis_divgp = resumo.get("prontas_envio_divgp") or [
+            p for p in resumo["prontas_envio"]
+            if p.get("status") not in ("Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada", "Publicada")
+        ]
+        grade_ids_filtro: Optional[List[int]] = None
 
-        if divergentes:
-            lista_str = "; ".join(divergentes[:5])
-            mais_str = f" e mais {len(divergentes) - 5} colaborador(es)" if len(divergentes) > 5 else ""
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Não foi possível encaminhar o lote para a DIVGP pois existem {len(divergentes)} escala(s) com divergência de carga horária não justificada: "
-                    f"{lista_str}{mais_str}. Corrija os turnos ou informe uma justificativa nas observações da escala."
+        if apenas_corretas:
+            if not elegiveis_divgp:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Não há novas escalas corretas/válidas prontas para encaminhamento à DIVGP com os filtros selecionados."
                 )
-            )
-
-        if resumo["total_sem_escala"] > 0 and not forcar_envio_incompleto:
-            faltantes = [f"{s['nome']} ({s['motivo']})" for s in resumo["sem_escala"]]
-            lista_str = "; ".join(faltantes[:5])
-            mais_str = f" e mais {len(faltantes) - 5} colaborador(es)" if len(faltantes) > 5 else ""
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Envio de lote incompleto para a DIVGP: existem {len(faltantes)} colaborador(es) na unidade sem escala preenchida ({lista_str}{mais_str}). "
-                    f"Complete todas as escalas da unidade ou confirme o envio parcial justificado."
+            grade_ids_filtro = [p["grade_id"] for p in elegiveis_divgp if p.get("grade_id")]
+        else:
+            sem_ch_informada_list = [
+                p for p in (resumo.get("pendencias_impeditivas") or [])
+                if p.get("tipo") == "CARGA_HORARIA_NAO_INFORMADA"
+            ]
+            if sem_ch_informada_list:
+                nomes = [p["nome"] for p in sem_ch_informada_list]
+                lista_str = "; ".join(nomes[:5])
+                mais_str = f" e mais {len(nomes) - 5} colaborador(es)" if len(nomes) > 5 else ""
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Não foi possível encaminhar o lote para a DIVGP pois existem {len(nomes)} escala(s) sem Carga Horária informada ({lista_str}{mais_str}). "
+                        f"Informe a Carga Horária mensal em cada escala antes de enviar ou selecione a opção de enviar somente as escalas corretas."
+                    )
                 )
-            )
 
-        if resumo["total_prontas_envio"] == 0:
-            raise HTTPException(
-                status_code=400,
-                detail="Não há escalas pendentes prontas para encaminhamento à DIVGP nesta unidade."
-            )
+            divergentes = []
+            for d in resumo["divergentes_ch"]:
+                if "Excedente" in d["motivo"] and is_admin:
+                    continue
+                divergentes.append(f"{d['nome']} ({d['motivo']})")
+
+            if divergentes:
+                lista_str = "; ".join(divergentes[:5])
+                mais_str = f" e mais {len(divergentes) - 5} colaborador(es)" if len(divergentes) > 5 else ""
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Não foi possível encaminhar o lote para a DIVGP pois existem {len(divergentes)} escala(s) com divergência de carga horária não justificada: "
+                        f"{lista_str}{mais_str}. Corrija os turnos, informe uma justificativa nas observações ou selecione a opção de enviar somente as escalas corretas."
+                    )
+                )
+
+            if resumo["total_sem_escala"] > 0 and not forcar_envio_incompleto:
+                faltantes = [f"{s['nome']} ({s['motivo']})" for s in resumo["sem_escala"]]
+                lista_str = "; ".join(faltantes[:5])
+                mais_str = f" e mais {len(faltantes) - 5} colaborador(es)" if len(faltantes) > 5 else ""
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Envio de lote incompleto para a DIVGP: existem {len(faltantes)} colaborador(es) no filtro atual sem escala preenchida ({lista_str}{mais_str}). "
+                        f"Complete todas as escalas, confirme o envio parcial justificado ou envie somente as escalas corretas."
+                    )
+                )
+
+            if resumo["total_prontas_envio"] == 0 and not (is_admin and len(resumo["divergentes_ch"]) > 0):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Não há escalas pendentes prontas para encaminhamento à DIVGP com os filtros selecionados."
+                )
+
+            ids_validos = {p["grade_id"] for p in elegiveis_divgp if p.get("grade_id")}
+            if is_admin:
+                for d in resumo["divergentes_ch"]:
+                    if "Excedente" in d["motivo"] and d.get("grade_id"):
+                        ids_validos.add(d["grade_id"])
+            grade_ids_filtro = list(ids_validos)
 
         agora = datetime.now()
-        total = await GradeProvider.enviar_lote_divgp(
-            session, unidade_id, mes, ano, username, justificativa_lote=justificativa_lote
+        justif_efetiva = justificativa_lote or (
+            "Envio seletivo à DIVGP (somente escalas corretas/válidas)"
+            if apenas_corretas else None
         )
+        total = await GradeProvider.enviar_lote_divgp(
+            session, unidade_id, mes, ano, username,
+            justificativa_lote=justif_efetiva,
+            grade_ids=grade_ids_filtro
+        )
+        if total == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Não há novas escalas pendentes prontas para encaminhamento à DIVGP com os filtros selecionados (as escalas corretas já podem ter sido encaminhadas)."
+            )
+
+        ids_impeditivos = {p["funcionario_id"] for p in resumo["pendencias_impeditivas"]}
+        total_ignoradas = resumo["total_sem_escala"] + len(ids_impeditivos)
         await registrar_log(
             session=session,
             usuario=username,
             tela="Gestão de Escalas",
             tabela="grades_lote",
             operacao="ENVIO_LOTE_DIVGP",
-            registro_id=f"{unidade_id}:{mes}:{ano}",
-            dados_anteriores={"total_prontas": resumo["total_prontas_envio"], "total_sem_escala": resumo["total_sem_escala"]},
+            registro_id=f"{unidade_id or 'MULTI'}:{mes}:{ano}",
+            dados_anteriores={
+                "total_prontas": resumo["total_prontas_envio"],
+                "total_prontas_divgp": len(elegiveis_divgp),
+                "total_sem_escala": resumo["total_sem_escala"]
+            },
             dados_posteriores={
                 "status_lote": "Aguardando_DIVGP",
                 "total_encaminhadas": total,
+                "apenas_corretas": apenas_corretas,
+                "total_ignoradas": total_ignoradas if apenas_corretas else 0,
                 "revisado_por": username,
                 "data_revisao": agora.isoformat(),
                 "lote_completo": resumo["lote_completo"],
-                "justificativa_lote": justificativa_lote
+                "justificativa_lote": justif_efetiva,
+                "filtros": {
+                    "unidade_id": unidade_id,
+                    "posto_id": posto_id,
+                    "cargo_id": cargo_id,
+                    "status": status_filter,
+                    "search": search_term,
+                    "incluir_subordinadas": incluir_subordinadas
+                }
             }
         )
         await session.commit()
+        if apenas_corretas:
+            msg = (
+                f"Envio seletivo à DIVGP (somente corretas): {total} escala(s) "
+                f"encaminhada(s) por {username} em {agora.strftime('%d/%m/%Y %H:%M')}."
+            )
+            if total_ignoradas > 0:
+                msg += f" {total_ignoradas} colaborador(es) com pendências ou sem escala permaneceram para ajuste."
+        else:
+            msg = f"Lote de {total} escala(s) revisado e encaminhado para a DIVGP por {username} em {agora.strftime('%d/%m/%Y %H:%M')}."
         return {
-            "message": f"Lote de {total} escala(s) revisado e encaminhado para a DIVGP por {username} em {agora.strftime('%d/%m/%Y %H:%M')}.",
+            "message": msg,
             "total": total,
+            "apenas_corretas": apenas_corretas,
+            "total_ignoradas": total_ignoradas if apenas_corretas else 0,
             "revisado_por": username,
             "data_revisao": agora.isoformat(),
             "lote_completo": resumo["lote_completo"],
@@ -1152,6 +1674,7 @@ class GradeController:
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
 
+        GradeController._exigir_carga_horaria_informada(grade)
         status_ant = grade.status
         obs_efetiva = observacao if (observacao and observacao.strip()) else grade.observacao
         dias_dict = [{"dia": d.dia, "legenda_sigla": d.legenda_sigla} for d in grade.dias]
@@ -1164,7 +1687,10 @@ class GradeController:
             dias=dias_dict,
             permitir_excedente=is_admin,
             exigir_carga_completa_ou_justificativa=True,
-            observacao=obs_efetiva
+            observacao=obs_efetiva,
+            posto_id=grade.posto_id,
+            grade_id_atual=grade.id,
+            carga_horaria_informada=grade.carga_horaria_informada
         )
         atualizada = await GradeProvider.aprovar_grade(session, id, username, observacao)
         await registrar_log(
@@ -1242,8 +1768,9 @@ class GradeController:
                 detail="Apenas o gerente do nível hierárquico mais alto (ou a DIVGP) pode homologar e liberar a escala para publicação. Utilize a opção 'Liberar para Superior'."
             )
         
+        GradeController._exigir_carga_horaria_informada(grade)
         status_ant = grade.status
-        # Validar carga horária antes de publicar (exige carga contratual ou justificativa)
+        # Validar carga horária calculada x informada antes de publicar
         dias_dict = [{"dia": d.dia, "legenda_sigla": d.legenda_sigla} for d in grade.dias]
         await GradeController._validar_carga_horaria(
             session=session,
@@ -1254,7 +1781,10 @@ class GradeController:
             dias=dias_dict,
             permitir_excedente=is_admin,
             exigir_carga_completa_ou_justificativa=True,
-            observacao=grade.observacao
+            observacao=grade.observacao,
+            posto_id=grade.posto_id,
+            grade_id_atual=grade.id,
+            carga_horaria_informada=grade.carga_horaria_informada
         )
 
         atualizada = await GradeProvider.publish_grade(session, id, username)
@@ -1401,7 +1931,7 @@ class GradeController:
         )
         await session.commit()
         return {
-            "message": f"Unidade reaberta para correção ({total} escala(s)). A versão publicada anterior foi preservada no histórico e a unidade poderá ser republicada após os ajustes.",
+            "message": f"Unidade reaberta para correção ({total} escala(s)).",
             "total": total,
             "unidade_id": unidade_id,
             "mes": mes,
@@ -1411,29 +1941,66 @@ class GradeController:
     @staticmethod
     async def publish_all_in_unit(
         session: AsyncSession,
-        unidade_id: int,
+        unidade_id: Optional[int],
         mes: int,
         ano: int,
         username: str,
         user_groups: List[str] = None,
         is_admin: bool = False,
         forcar_envio_incompleto: bool = False,
-        justificativa_lote: Optional[str] = None
+        justificativa_lote: Optional[str] = None,
+        posto_id: Optional[int] = None,
+        cargo_id: Optional[int] = None,
+        status_filter: Optional[str] = None,
+        apenas_publicadas: bool = False,
+        search_term: Optional[str] = None,
+        incluir_subordinadas: bool = False
     ):
         # Validar se o usuário é gestor do nível hierárquico mais alto ou DIVGP
-        is_top = await GerenciaProvider.is_top_level_manager(session, username, unidade_id, user_groups)
-        if not is_top and not is_admin:
+        if unidade_id is not None:
+            is_top = await GerenciaProvider.is_top_level_manager(session, username, unidade_id, user_groups)
+            if not is_top and not is_admin:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Apenas a DIVGP (ou gestor de nível hierárquico superior) pode publicar escalas."
+                )
+        elif not is_admin:
             raise HTTPException(
                 status_code=403,
-                detail="Apenas a DIVGP (ou gestor de nível hierárquico superior) pode publicar ou republicar uma unidade."
+                detail="Apenas a DIVGP pode publicar escalas sem selecionar uma unidade específica."
             )
 
-        resumo = await GradeController.get_resumo_lote(session, unidade_id, mes, ano)
+        resumo = await GradeController.get_resumo_lote(
+            session, unidade_id, mes, ano,
+            username=username, user_groups=user_groups, is_admin=is_admin,
+            posto_id=posto_id,
+            cargo_id=cargo_id,
+            status_filter=status_filter,
+            apenas_publicadas=apenas_publicadas,
+            search_term=search_term,
+            incluir_subordinadas=incluir_subordinadas
+        )
 
         if resumo["total_colaboradores"] == 0:
             raise HTTPException(
                 status_code=400,
-                detail="Nenhum colaborador lotado nesta unidade para o período selecionado."
+                detail="Nenhum colaborador encontrado para os filtros selecionados."
+            )
+
+        sem_ch_informada_list = [
+            p for p in (resumo.get("pendencias_impeditivas") or [])
+            if p.get("tipo") == "CARGA_HORARIA_NAO_INFORMADA"
+        ]
+        if sem_ch_informada_list:
+            nomes = [p["nome"] for p in sem_ch_informada_list]
+            lista_str = "; ".join(nomes[:5])
+            mais_str = f" e mais {len(nomes) - 5} colaborador(es)" if len(nomes) > 5 else ""
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Não foi possível publicar o lote pois existem {len(nomes)} escala(s) sem Carga Horária informada ({lista_str}{mais_str}). "
+                    f"Informe a Carga Horária mensal em cada escala antes de publicar."
+                )
             )
 
         divergentes = []
@@ -1448,7 +2015,7 @@ class GradeController:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"Não foi possível publicar a unidade pois existem {len(divergentes)} escala(s) com divergência de carga horária não justificada: "
+                    f"Não foi possível publicar o lote pois existem {len(divergentes)} escala(s) com divergência de carga horária não justificada: "
                     f"{lista_str}{mais_str}. Corrija os turnos ou informe uma justificativa nas observações da escala."
                 )
             )
@@ -1460,17 +2027,29 @@ class GradeController:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"Publicação de unidade com lote incompleto: existem {len(faltantes)} colaborador(es) na unidade sem escala preenchida ({lista_str}{mais_str}). "
-                    f"Complete todas as escalas da unidade ou confirme a publicação parcial justificada."
+                    f"Publicação de lote incompleto: existem {len(faltantes)} colaborador(es) no filtro atual sem escala preenchida ({lista_str}{mais_str}). "
+                    f"Complete todas as escalas ou confirme a publicação parcial justificada."
                 )
             )
 
+        ids_publicar = {p["grade_id"] for p in resumo["prontas_envio"] if p.get("grade_id")}
+        if is_admin:
+            for d in resumo["divergentes_ch"]:
+                if "Excedente" in d["motivo"] and d.get("grade_id"):
+                    ids_publicar.add(d["grade_id"])
+
+        if not ids_publicar:
+            raise HTTPException(
+                status_code=400,
+                detail="Não há escalas pendentes prontas para publicação com os filtros selecionados."
+            )
+
         pub_res = await GradeProvider.publish_all_in_unit(
-            session, unidade_id, mes, ano, username, justificativa_lote=justificativa_lote
+            session, unidade_id, mes, ano, username,
+            justificativa_lote=justificativa_lote,
+            grade_ids=list(ids_publicar)
         )
         total = pub_res["total"]
-        versao = pub_res["versao"]
-        is_repub = pub_res["is_republicacao"]
         uorg_nome = pub_res["uorg_nome"]
         data_pub_iso = pub_res["data_publicacao"]
         agora_fmt = datetime.fromisoformat(data_pub_iso).strftime("%d/%m/%Y %H:%M")
@@ -1479,36 +2058,40 @@ class GradeController:
             session=session,
             usuario=username,
             tela="Painel DIVGP",
-            tabela="unidade_publicacao_versoes",
-            operacao="REPUBLICACAO_UNIDADE" if is_repub else "PUBLICACAO_UNIDADE",
-            registro_id=f"{unidade_id}:{mes}:{ano}:v{versao}",
+            tabela="grades_lote",
+            operacao="PUBLICACAO_UNIDADE",
+            registro_id=f"{unidade_id or 'MULTI'}:{mes}:{ano}",
             dados_anteriores={
                 "total_prontas": resumo["total_prontas_envio"],
-                "total_publicadas_antes": resumo["total_publicadas"],
-                "versao_anterior_preservada": (versao - 1) if is_repub else None
+                "total_publicadas_antes": resumo["total_publicadas"]
             },
             dados_posteriores={
                 "status_unidade": "Publicada",
                 "uorg_id": unidade_id,
                 "uorg_nome": uorg_nome,
-                "versao": versao,
-                "is_republicacao": is_repub,
                 "total_publicadas": total,
                 "publicado_por": username,
                 "data_publicacao": data_pub_iso,
                 "lote_completo": resumo["lote_completo"],
-                "motivo_republicacao": justificativa_lote
+                "observacao": justificativa_lote,
+                "filtros": {
+                    "unidade_id": unidade_id,
+                    "posto_id": posto_id,
+                    "cargo_id": cargo_id,
+                    "status": status_filter,
+                    "search": search_term,
+                    "incluir_subordinadas": incluir_subordinadas
+                }
             }
         )
         await session.commit()
 
-        tipo_label = f"Republicada (Versão v{versao} — versão anterior v{versao - 1} preservada no histórico)" if is_repub else f"Publicada (Versão v{versao})"
         return {
-            "message": f"Unidade '{uorg_nome}' {tipo_label}: {total} escala(s) disponibilizada(s) para consulta por {username} em {agora_fmt}.",
+            "message": f"Lote publicado com sucesso ({uorg_nome}): {total} escala(s) disponibilizada(s) para consulta por {username} em {agora_fmt}.",
             "total": total,
-            "versao": versao,
-            "versao_id": pub_res["versao_id"],
-            "is_republicacao": is_repub,
+            "versao": 0,
+            "versao_id": None,
+            "is_republicacao": False,
             "uorg_id": unidade_id,
             "uorg_nome": uorg_nome,
             "publicado_por": username,
@@ -1525,12 +2108,43 @@ class GradeController:
         posto_id: Optional[int] = None,
         cargo_id: Optional[int] = None,
         search_term: Optional[str] = None,
-        incluir_subordinadas: bool = True
+        incluir_subordinadas: bool = True,
+        username: Optional[str] = None,
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False
     ) -> Dict[str, int]:
         if mes < 1 or mes > 12:
             raise HTTPException(status_code=400, detail="Mês inválido. O mês deve estar entre 1 e 12.")
         if ano < 2000 or ano > 2100:
             raise HTTPException(status_code=400, detail="Ano inválido.")
+
+        scope = await GradeController._validar_escopo_usuario(
+            session=session,
+            username=username,
+            user_groups=user_groups,
+            is_admin=is_admin,
+            unidade_id=unidade_id,
+            posto_id=posto_id,
+            acao="visualizar indicadores de escalas"
+        )
+        if not scope.get("is_admin"):
+            allowed_uorgs_list = list(scope.get("uorg_ids") or [])
+            if not allowed_uorgs_list:
+                return {
+                    "total_funcionarios": 0,
+                    "escalas_preenchidas": 0,
+                    "escalas_pendentes": 0,
+                    "escalas_aprovadas": 0,
+                    "escalas_publicadas": 0,
+                    "total_inconsistencias": 0,
+                }
+            if unidade_id is None and len(allowed_uorgs_list) == 1:
+                unidade_id = allowed_uorgs_list[0]
+                incluir_subordinadas = False
+            if scope.get("nivel") == "POSTO":
+                allowed_postos_list = list(scope.get("posto_ids") or [])
+                if posto_id is None and len(allowed_postos_list) == 1:
+                    posto_id = allowed_postos_list[0]
 
         return await GradeProvider.get_indicators(
             session=session,
@@ -1551,7 +2165,13 @@ class GradeController:
         return grade
 
     @staticmethod
-    async def create(session: AsyncSession, data: dict, username: str, is_admin: bool = False):
+    async def create(
+        session: AsyncSession,
+        data: dict,
+        username: str,
+        is_admin: bool = False,
+        user_groups: Optional[List[str]] = None
+    ):
         funcionario_id = data.get("funcionario_id")
         unidade_id = data.get("unidade_id")
         posto_id = data.get("posto_id")
@@ -1562,8 +2182,38 @@ class GradeController:
         if not funcionario_id or not unidade_id or not mes or not ano:
             raise HTTPException(
                 status_code=400, 
-                detail="Funcionário, Unidade, Mês e Ano são obrigatórios."
+                detail="Colaborador, Unidade, Mês e Ano são obrigatórios."
             )
+
+        ch_informada = data.get("carga_horaria_informada")
+        if ch_informada is None or str(ch_informada).strip() == "":
+            raise HTTPException(
+                status_code=400,
+                detail="A Carga Horária mensal deve ser informada ao cadastrar a escala do colaborador."
+            )
+        try:
+            ch_informada_val = round(float(ch_informada), 1)
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=400,
+                detail="Informe um valor numérico válido para a Carga Horária mensal."
+            )
+        if ch_informada_val <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="A Carga Horária mensal informada deve ser maior que zero."
+            )
+        data["carga_horaria_informada"] = ch_informada_val
+
+        await GradeController._validar_escopo_usuario(
+            session=session,
+            username=username,
+            user_groups=user_groups,
+            is_admin=is_admin,
+            unidade_id=int(unidade_id),
+            posto_id=int(posto_id) if posto_id else None,
+            acao="lançar escalas"
+        )
 
         # Se posto_id não veio no payload, resolver automaticamente pela lotação ativa do colaborador naquela unidade
         if not posto_id:
@@ -1618,26 +2268,8 @@ class GradeController:
             grade_id_atual=existente.id if existente else None
         )
 
-        # Validação da carga horária (exige carga completa ou justificativa se já estiver enviando/publicando)
-        status_req = data.get("status", "Rascunho")
-        exigir_completa = status_req in (
-            "Enviada", "Enviada_Superior", "Aguardando_Revisao",
-            "Em_Revisao", "Aguardando_DIVGP", "Em_Analise_DIVGP",
-            "Aprovada", "Publicada"
-        )
-        await GradeController._validar_carga_horaria(
-            session=session,
-            funcionario_id=funcionario_id,
-            unidade_id=unidade_id,
-            mes=mes,
-            ano=ano,
-            dias=dias,
-            permitir_excedente=permitir_excedente or is_admin,
-            exigir_carga_completa_ou_justificativa=exigir_completa,
-            observacao=data.get("observacao"),
-            posto_id=int(posto_id) if posto_id else None,
-            grade_id_atual=existente.id if existente else None
-        )
+        # Divergências de carga horária ao cadastrar/editar escala são apenas informativas
+        # (o usuário é notificado na interface, sem impedir o salvamento da escala).
 
         if existente:
             return await GradeProvider.update(session, existente.id, data, dias, username)
@@ -1645,10 +2277,39 @@ class GradeController:
         return await GradeProvider.create(session, data, dias, username)
 
     @staticmethod
-    async def update(session: AsyncSession, id: int, data: dict, username: str, is_admin: bool = False):
+    async def update(
+        session: AsyncSession,
+        id: int,
+        data: dict,
+        username: str,
+        is_admin: bool = False,
+        user_groups: Optional[List[str]] = None
+    ):
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
+
+        target_uorg_check = int(data.get("unidade_id") or grade.uorg_id)
+        target_posto_check = data.get("posto_id") if "posto_id" in data else grade.posto_id
+        await GradeController._validar_escopo_usuario(
+            session=session,
+            username=username,
+            user_groups=user_groups,
+            is_admin=is_admin,
+            unidade_id=grade.uorg_id,
+            posto_id=int(grade.posto_id) if grade.posto_id else None,
+            acao="editar escalas"
+        )
+        if target_uorg_check != grade.uorg_id or target_posto_check != grade.posto_id:
+            await GradeController._validar_escopo_usuario(
+                session=session,
+                username=username,
+                user_groups=user_groups,
+                is_admin=is_admin,
+                unidade_id=target_uorg_check,
+                posto_id=int(target_posto_check) if target_posto_check else None,
+                acao="editar escalas"
+            )
 
         if grade.status == "Publicada" and not is_admin:
             raise HTTPException(
@@ -1658,6 +2319,27 @@ class GradeController:
 
         permitir_excedente = data.pop("permitir_excedente", False)
         dias = data.pop("dias", None)
+        if "carga_horaria_informada" in data and data.get("carga_horaria_informada") is not None:
+            try:
+                ch_inf_val = round(float(data["carga_horaria_informada"]), 1)
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Informe um valor numérico válido para a Carga Horária mensal."
+                )
+            if ch_inf_val <= 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="A Carga Horária mensal informada deve ser maior que zero."
+                )
+            data["carga_horaria_informada"] = ch_inf_val
+        elif dias is not None:
+            ch_existente = getattr(grade, "carga_horaria_informada", None)
+            if ch_existente is None or float(ch_existente) <= 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="A Carga Horária mensal deve ser informada (valor maior que zero) para salvar a escala do colaborador."
+                )
         posto_efetivo = data.get("posto_id") if ("posto_id" in data and data.get("posto_id") is not None) else grade.posto_id
 
         # IMPORTANTE: Se o usuário selecionou um Posto de Serviço diferente do posto gravado nesta grade
@@ -1694,6 +2376,7 @@ class GradeController:
                         "mes": grade.mes,
                         "ano": grade.ano,
                         "status": data.get("status") or "Rascunho",
+                        "carga_horaria_informada": data.get("carga_horaria_informada") if ("carga_horaria_informada" in data) else grade.carga_horaria_informada,
                         "observacao": data.get("observacao") if ("observacao" in data) else grade.observacao,
                         "permitir_excedente": permitir_excedente,
                         "dias": dias or []
@@ -1724,36 +2407,33 @@ class GradeController:
                 grade_id_atual=grade.id
             )
 
-            # Validação da carga horária (exige carga completa ou justificativa se estiver enviando/publicando)
-            status_req = data.get("status") or grade.status or "Rascunho"
-            exigir_completa = status_req in (
-                "Enviada", "Enviada_Superior", "Aguardando_Revisao",
-                "Em_Revisao", "Aguardando_DIVGP", "Em_Analise_DIVGP",
-                "Aprovada", "Publicada"
-            )
-            obs_efetiva = data.get("observacao") if ("observacao" in data) else grade.observacao
-            await GradeController._validar_carga_horaria(
-                session=session,
-                funcionario_id=grade.funcionario_id,
-                unidade_id=grade.unidade_id,
-                mes=grade.mes,
-                ano=grade.ano,
-                dias=dias,
-                permitir_excedente=permitir_excedente or is_admin,
-                exigir_carga_completa_ou_justificativa=exigir_completa,
-                observacao=obs_efetiva,
-                posto_id=int(posto_efetivo) if posto_efetivo else None,
-                grade_id_atual=grade.id
-            )
+            # Divergências de carga horária ao editar escala são apenas informativas
+            # (o usuário é notificado na interface, sem impedir o salvamento da escala).
 
         atualizado = await GradeProvider.update(session, id, data, dias, username)
         return atualizado
 
     @staticmethod
-    async def delete(session: AsyncSession, id: int, is_admin: bool = False):
+    async def delete(
+        session: AsyncSession,
+        id: int,
+        is_admin: bool = False,
+        username: Optional[str] = None,
+        user_groups: Optional[List[str]] = None
+    ):
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
+
+        await GradeController._validar_escopo_usuario(
+            session=session,
+            username=username,
+            user_groups=user_groups,
+            is_admin=is_admin,
+            unidade_id=grade.uorg_id,
+            posto_id=int(grade.posto_id) if grade.posto_id else None,
+            acao="excluir escalas"
+        )
 
         if grade.status == "Publicada" and not is_admin:
             raise HTTPException(
@@ -1767,7 +2447,13 @@ class GradeController:
         return {"message": "Grade excluída com sucesso."}
 
     @staticmethod
-    async def copy_grade(session: AsyncSession, data: dict, username: str, is_admin: bool = False):
+    async def copy_grade(
+        session: AsyncSession,
+        data: dict,
+        username: str,
+        is_admin: bool = False,
+        user_groups: Optional[List[str]] = None
+    ):
         source_func_id = data.get("source_func_id")
         source_func_ids = data.get("source_func_ids") or []
         source_unidade_id = data.get("source_unidade_id")
@@ -1784,6 +2470,16 @@ class GradeController:
                 status_code=400,
                 detail="Dados de origem (Unidade, Mês, Ano) são obrigatórios."
             )
+
+        await GradeController._validar_escopo_usuario(
+            session=session,
+            username=username,
+            user_groups=user_groups,
+            is_admin=is_admin,
+            unidade_id=int(target_unidade_id),
+            posto_id=int(target_posto_id) if target_posto_id else None,
+            acao="copiar/lançar escalas"
+        )
 
         if not source_func_id and not source_func_ids:
             raise HTTPException(

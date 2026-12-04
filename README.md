@@ -1,5 +1,7 @@
 # HC Escalas — Sistema de Gestão de Escalas de Serviço (HC-UFPE / EBSERH)
 
+> **Versão atual:** `v1.3.24` · **Padrão Arquitetural:** Framework SETISD (Python 3.12+ / FastAPI + Vue 3 / TypeScript)
+
 Sistema corporativo Full-Stack para elaboração, homologação, publicação e auditoria das escalas de serviço dos colaboradores do **Hospital das Clínicas da UFPE / EBSERH**.
 
 O sistema é construído sobre uma arquitetura monolítica moderna em **Python (FastAPI)** no backend e **Vue 3 (Vite + TypeScript + Tailwind CSS)** no frontend, integrando dados organizacionais de RH e sistemas hospitalares (AGHU/PostgreSQL e Oracle).
@@ -9,12 +11,21 @@ O sistema é construído sobre uma arquitetura monolítica moderna em **Python (
 ## 🌟 Principais Funcionalidades
 
 - **Matriz de Escalas Mensal (`/grade`):**
-  - Calendário interativo diário para escala de turnos (M, T, N, D, 12x36, etc.).
-  - **Cálculo e Validação de Carga Horária Contratual:** Comparação automática entre a carga horária planejada e a carga horária contratual do colaborador (20h, 24h, 30h, 36h, 40h semanais), com KPI de **Inconsistências (CH)** e bloqueio de envio para aprovação quando houver divergências não justificadas.
+  - Calendário interativo diário para escala de turnos (M, T, N, D, D6, 12x36, etc.).
+  - **Gravação e Edição Independente por Posto de Serviço:** Cada escala é persistida por `(colaborador, unidade, posto de serviço, mês, ano)` (`uq_grade_func_uorg_posto_mes_ano`), impedindo que a inclusão/edição em um posto apague a escala do colaborador em outro posto da mesma unidade. Quando o profissional atua em 2 ou mais postos no mesmo dia (ex.: `M` na Enfermaria + `T` no Ambulatório), todas as alocações são exibidas empilhadas na célula da matriz e no modal de edição, com soma consolidada da carga horária semanal/mensal.
+  - **Duas Colunas de Carga Horária (`Carga Horária` × `Carga Horária Calculada`) e Comparação Direta:**
+    - Ao cadastrar ou editar a escala, o campo obrigatório **`Carga Horária (Mensal - h)`** abre em branco para novas escalas (sem sugestão nem texto auxiliar abaixo do campo), enquanto o cálculo das horas lançadas nos dias segue as regras por vínculo/jornada:
+      - **Assistenciais 24h/sem (EBSERH/RJU):** `4h` de segunda a sábado, descontando domingos e feriados oficiais (ex.: Dez/2026 = `100h`).
+      - **EBSERH / CLT 36h/sem:** `6h` de segunda a sábado, descontando domingos e feriados oficiais (ex.: Dez/2026 = `150h`).
+      - **RJU 30h/36h/sem:** `6h` de segunda a sexta, descontando sábados, domingos e feriados oficiais (ex.: Dez/2026 = `126h`).
+      - **Profissional Noturno (`+1h`):** plantões noturnos que cobrem `22h–05h` (`N`, `N1`–`N9`, `N8`, `SN`, `P12N`, `FE12N`) contabilizam **`13h`** e `DN*` (24h) contabilizam **`25h`** na carga calculada (turnos até `22h` como `N11`/`TN2` não ganham `+1h`).
+    - Na tabela **Gerenciamento de Escala**, a coluna **`Carga Horária`** mostra a carga informada no cadastro e **`Carga Horária Calculada`** mostra apenas a soma das horas lançadas nos dias. Todas as comparações e alertas comparam exclusivamente **Calculada × Informada**.
+    - O salvamento na tela de edição nunca é bloqueado por divergência de carga horária (salva e exibe alerta informativo em âmbar), porém **não é permitido cadastrar, salvar nem enviar escala sem informar a Carga Horária (`> 0`)**.
+  - **Envio Seletivo em Lote ("Somente as Escalas Corretas"):** Nos envios em lote para a DIVGP e para revisão da chefia, permite marcar **`Enviar somente as escalas corretas`** (`apenas_corretas=True`), encaminhando apenas os colaboradores sem divergências/pendências impeditivas e mantendo os demais na unidade para ajuste posterior.
   - **Código Único `ABONO`:** Código unificado sem faixa fixa de horas, contabilizando dinamicamente a carga horária correspondente ao dia do colaborador (jornada diária para diaristas ou plantão para plantonistas) e impedindo duplicidade de códigos de abono.
-  - **Bloqueio de Escala em Período de Férias Vigente (`FE`):** Impede a inclusão de turnos de trabalho em datas compreendidas entre a data inicial e final de férias vigentes do colaborador, mantendo a marcação `FE` bloqueada e sincronizando automaticamente as escalas caso a DIVGP altere as datas das férias.
+  - **Bloqueio de Escala em Período de Férias Vigente (`FE`, sem `FE` nos domingos):** Impede a inclusão de turnos de trabalho em datas compreendidas entre a data inicial e final de férias vigentes do colaborador, marcando automaticamente `FE` nos dias de férias **exceto domingos** (domingos durante férias ficam em branco e bloqueados para plantão), sincronizando automaticamente as escalas caso a DIVGP altere as datas das férias.
   - Regimes especiais: detecção automática de Diaristas (segunda a sexta com folgas automáticas em feriados oficiais).
-  - Identificação de múltiplos vínculos e divisão de carga entre unidades hospitalares.
+  - Identificação de múltiplos vínculos e divisão de carga entre unidades e postos de serviço (com aviso nominal exibindo unidade + posto de serviço no editor).
 
 - **Fluxo Formal de Aprovação em 8 Etapas e Controle de Envio por Lote:**
   - **8 Etapas e Status Controlados:**
@@ -66,19 +77,50 @@ O sistema é construído sobre uma arquitetura monolítica moderna em **Python (
   - Gerenciamento de Postos de Serviço vinculados ou independentes.
   - Permissões por escopo de lotação e perfis administrativos.
 
-- **Cadastros de Apoio e Parâmetros:**
-  - **Escalas e Turnos (`/escalas`):** Definição de horários de início e término de plantões.
-  - **Legendas de Plantão (`/legendas`):** Siglas padronizadas para grade.
-  - **Cargos e Cargas Horárias (`/cargos`):** Configuração de cargos com jornada semanal (permitindo mesma descrição com diferentes cargas horárias através de restrição composta `nome + carga_horaria`).
-  - **Vínculos Jurídicos (`/vinculos`):** Tipos de contrato com a instituição.
-  - **Feriados Oficiais (`/feriados`):** Calendário anual de feriados nacionais, estaduais e municipais.
-  - **Logs de Auditoria (`/audit-logs`):** Registro de alterações com autor, data/hora e valores anteriores/novos.
+- **Cadastros de Apoio e Parâmetros (Acesso Restrito por Perfil):**
+  - **Escalas e Turnos (`/escalas`)** *(Administrador ou Gerente DIVGP)*: Definição de horários de início e término de plantões.
+  - **Legendas de Plantão (`/legendas`)** *(Administrador ou Gerente DIVGP)*: Siglas padronizadas para grade.
+  - **Cargos e Cargas Horárias (`/cargos`)** *(Administrador ou Gerente DIVGP)*: Configuração de cargos com jornada semanal (restrição composta `nome + carga_horaria`).
+  - **Vínculos Jurídicos (`/vinculos`)** *(Administrador ou Gerente DIVGP)*: Tipos de contrato com a instituição.
+  - **Feriados Oficiais (`/feriados`)** *(Administrador ou Gerente DIVGP)*: Calendário anual de feriados nacionais, estaduais e municipais.
+  - **Logs de Auditoria (`/audit-logs`)** *(Exclusivo Administrador do Sistema)*: Registro imutável de alterações com autor, data/hora, valores anteriores/novos e reversão.
+  - **Backup do Banco (`/admin`)** *(Exclusivo Administrador do Sistema)*: Geração, listagem e download de backups do banco SQLite.
 
 ---
 
-## 📌 Últimos Ajustes e Melhorias Implementadas
+## 📌 Últimos Ajustes e Melhorias Implementadas (`v1.3.0` – `v1.3.23`)
 
-1. **Fluxo Formal de Aprovação (8 Etapas), Painel de Conferência da Unidade (5.3) e Controle de Envio por Lote (`/grade` e `/painel-divgp`):**
+1. **Regras de Carga Horária por Vínculo (EBSERH/RJU/24h), Adicional Noturno (`+1h`), Carga Informada Obrigatória e Férias sem `FE` no Domingo (`v1.3.13` – `v1.3.23`):**
+   - **Regras Mensais por Vínculo/Jornada (descontando apenas Feriados Oficiais, sem descontar Pontos Facultativos):**
+     - **24h/sem (EBSERH/RJU):** `4h/dia` seg–sáb exceto domingos e feriados oficiais.
+     - **EBSERH/CLT 36h/sem:** `6h/dia` seg–sáb exceto domingos e feriados oficiais.
+     - **RJU 30h/36h/sem:** `6h/dia` seg–sex exceto sábados, domingos e feriados oficiais.
+   - **Adicional Noturno (`+1h`):** plantões noturnos que cobrem `22h–05h` (`N`, `N1`–`N9`, `N8`, `SN`, `P12N`, `FE12N`) somam `13h` e `DN*` somam `25h` na carga calculada.
+   - **Carga Horária Informada (`grades.carga_horaria_informada`):** pré-preenchida pela regra no modal (editável), obrigatória para cadastrar, editar e enviar escalas (individual ou em lote), exibida em coluna própria (**`Carga Horária`**) ao lado de **`Carga Horária Calculada`** (soma exclusiva dos dias lançados). Todas as comparações no sistema são **Calculada × Informada** (sem bloquear o salvamento na edição, apenas alertando em âmbar).
+   - **Férias sem `FE` no domingo:** marcação automática de `FE` aplicada apenas de segunda a sábado durante o período de férias; domingos permanecem em branco (`-`) e protegidos contra lançamento de plantões.
+   - **Alocação Diária com Legendas Gerais & Troca de Posto:** incluído o grupo *Legendas / Turnos Gerais* (`M`, `T`, `MT`, `D`, `N`, etc.) nos seletores diários do modal para exibir todos os códigos já salvos ao trocar o Posto de Serviço.
+   - **Toggle Ativo/Inativo em Gerentes (`/gerentes`), Restrição de Painel DIVGP & Gerentes (`isDivgp`) e Modo Informativo para Supervisor de Posto (`v1.3.8` – `v1.3.12`):** ativação/desativação direta com um clique em `/gerentes`, cabeçalho compacto em linha única na grade, e alertas informativos (não impeditivos) de carga horária parcial para Supervisores de Posto (mantendo apenas `CARGA_HORARIA_NAO_INFORMADA` como bloqueante).
+
+2. **Escalas Independentes por Posto de Serviço & Múltiplas Alocações no Mesmo Dia (`v1.3.0`):**
+   - Unicidade da tabela `grades` migrada para `(funcionario_id, uorg_id, posto_id, mes, ano)`, impedindo sobrescrita entre postos da mesma unidade.
+   - Seletor interativo de **Posto de Serviço** dentro do modal de edição para alternar e salvar escalas de cada posto separadamente, exibindo os turnos dos outros postos abaixo de cada dia e somando todas as horas na carga horária mensal.
+   - Células da matriz mensal e da Consulta Pública exibem todas as alocações do mesmo dia empilhadas com tooltip completo (código, posto de serviço e horas).
+
+2. **Envio Seletivo em Lote — "Somente as Escalas Corretas" (`v1.3.1`):**
+   - Adicionada opção `apenas_corretas=True` nos endpoints `POST /api/grades/enviar-lote-divgp` e `POST /api/grades/enviar-lote-superior` e no modal de envio em lote de `Grade.vue`.
+   - Permite encaminhar apenas as escalas sem divergências/pendências impeditivas, preservando na unidade os colaboradores pendentes ou divergentes para correção e envio posterior (sem sobrescrever escalas já encaminhadas/aprovadas/publicadas).
+
+3. **Isolamento por Unidade/Posto e Fluxo Direto à DIVGP sem Postos de Serviço (`v1.3.2` & `v1.3.7`):**
+   - **Chefe de Unidade (`UORG`):** trava seleção de unidade no frontend e bloqueia com HTTP `403` qualquer leitura ou mutação de escalas de outra unidade no backend (`_validar_escopo_usuario`).
+   - **Unidade sem Posto de Serviço (`unidade_tem_postos_servico`):** unidades sem postos próprios (ou apenas com posto espelho de mesmo nome da unidade) e Chefes de Unidade não exibem a etapa intermediária **"Enviar para Revisão"**, encaminhando diretamente à **DIVGP**.
+   - **Supervisor de Posto (`POSTO`):** suporta **1 ou vários postos** vinculados ao mesmo usuário, filtrando matriz, modal, Painel de Conferência (`GET /api/grades/resumo-lote?posto_id=...`) e envio em lote à Chefia da Unidade (`POST /api/grades/enviar-lote-superior?posto_id=...`) estritamente para o(s) posto(s) sob sua gestão.
+
+4. **Governança de Menus/Rotas por Perfil & Contas de Teste Multi-Perfil (`v1.3.3` – `v1.3.6`):**
+   - **Logs & Auditoria (`/audit-logs`)** e **Backup do Banco (`/admin`)** restritos exclusivamente ao perfil **Administrador do Sistema** (`isSystemAdmin`: grupo AD `GLO-SEC-HCPE-SETISD`, `admin` ou `root`).
+   - **Legendas (`/legendas`)**, **Códigos de Escala (`/escalas`)**, **Cargos (`/cargos`)**, **Vínculos (`/vinculos`)** e **Feriados (`/feriados`)** restritos exclusivamente a **Administrador** ou **Gerente DIVGP** (`isDivgp`), com enriquecimento de RBAC local em `GET /api/users/me`.
+   - **Contas de Teste Multi-Perfil (`ENABLE_TEST_USERS` / `TEST_USERS_PASSWORD` no `.env`):** suporte opcional para homologação cobrindo os 5 perfis (`teste.admin`, `teste.divgp`, `teste.chefe.unidade`, `teste.posto`, `teste.colaborador`), desabilitado por padrão em produção.
+
+5. **Fluxo Formal de Aprovação (8 Etapas), Painel de Conferência da Unidade (5.3) e Controle de Envio por Lote (`/grade` e `/painel-divgp`):**
    - **Formalização das 8 Etapas de Status:** `Em elaboração`, `Aguardando revisão`, `Em revisão`, `Aguardando DIVGP`, `Em análise DIVGP`, `Devolvida para correção`, `Aprovada` e `Publicada`.
    - **Painel de Conferência da Unidade (5.3) & Controle de Envio por Lote (`GET /api/grades/resumo-lote`):**
      - Painel pré-envio com os 7 indicadores consolidados da unidade: **Total de colaboradores**, **Quantidade de escalas preenchidas**, **Escalas pendentes**, **Colaboradores com férias**, **Colaboradores com divergência de carga horária** (com detalhamento nominal), **Pendências de revisão** e **Pendências impeditivas**.
@@ -214,12 +256,20 @@ O sistema oferece autenticação híbrida:
 - **Desenvolvimento Local:** Provedor Mock habilitado quando `AD_URL` não estiver configurado.
   - **Usuário padrão:** `admin` | **Senha:** `admin` (concede permissões completas de Administrador).
 
-### Os 4 Papéis de Acesso + Consulta Pública:
-1. **Supervisor de Posto de Serviço (`POSTO`):** Elabora ou copia as escalas dos colaboradores de seu posto (ou múltiplos postos). As escalas iniciam em `⚪ Em elaboração`. Consulta o **Painel de Conferência da Unidade** e envia individualmente ou em lote para a chefia (`🔵 Aguardando revisão`).
-2. **Gerente da Unidade (`UORG`):** Revisa as escalas dos postos subordinados (`🟣 Em revisão`). Se houver divergências, devolve com justificativa obrigatória (`🟠 Devolvida para correção`); se estiver tudo em conformidade no **Painel de Conferência da Unidade**, encaminha o lote à DIVGP (`🔷 Aguardando DIVGP`).
-3. **Gerente da DIVGP (`DIVGP_ADMIN`):** Gerencia com exclusividade a **Fonte Única de Férias** (incluindo importação controlada em lote), analisa tecnicamente as escalas (`💠 Em análise DIVGP`), aprova (`🟡 Aprovada`) e realiza a **publicação ou republicação independente por unidade** (`🟢 Publicada`), preservando o histórico de versões (`v1`, `v2`...).
-4. **Administrador do Sistema (`ADMIN`):** Alçada total sobre todas as funcionalidades, unidades, postos, usuários, auditoria, configurações e reabertura de unidades publicadas para correção.
+### Os 4 Papéis de Gestão + Consulta Pública (e Restrição de Menus):
+1. **Supervisor de Posto de Serviço (`POSTO`):** Vinculado a **1 ou vários postos de serviço**. Visualiza, elabora e copia escalas apenas do(s) seu(s) posto(s) (`⚪ Em elaboração`) e envia individualmente ou por lote (restrito ao seu posto) para revisão da Chefia da Unidade (`🔵 Aguardando revisão`). Não vê menus administrativos nem encaminha direto à DIVGP.
+2. **Chefe / Gerente da Unidade (`UORG`):** Acesso estrito à(s) sua(s) unidade(s) (bloqueado no frontend e com HTTP `403` no backend para outras unidades). Revisa escalas enviadas por supervisores de posto (`🟣 Em revisão`), devolve com justificativa (`🟠 Devolvida para correção`) ou encaminha direto à DIVGP (`🔷 Aguardando DIVGP`), com opção de enviar **somente as escalas corretas**. Unidades **sem Posto de Serviço** não exibem a etapa de revisão, indo direto para a DIVGP. Não vê **Logs**, **Backup**, **Feriados**, **Legendas**, **Códigos de Escala**, **Cargos** nem **Vínculos**.
+3. **Gerente da DIVGP (`DIVGP_ADMIN` ou grupo AD `DIVGP`/`DIGP`):** Acesso global às unidades, **Feriados**, **Legendas**, **Códigos de Escala**, **Cargos**, **Vínculos**, **Painel DIVGP** e gestão exclusiva da **Fonte Única de Férias** (incluindo importação em lote). Analisa (`💠 Em análise DIVGP`), aprova (`🟡 Aprovada`), publica/republica unidades independentemente (`🟢 Publicada`) e preserva histórico de versões (`v1`, `v2`...). **Não** visualiza **Logs & Auditoria** nem **Backup do Banco**.
+4. **Administrador do Sistema (`GLO-SEC-HCPE-SETISD`, `admin` ou `root`):** Alçada irrestrita sobre todo o sistema, sendo o **único** perfil com acesso aos menus e rotas de **Logs & Auditoria (`/audit-logs`)** e **Backup do Banco (`/admin`)**.
 5. **Consulta Pública e Colaboradores (`/consulta-publica`):** Página pública sem exigência de login que disponibiliza exclusivamente escalas com status **`🟢 Publicada`** para visualização web, impressão A4 Paisagem, geração de PDF e consulta ao **Histórico de Escalas Publicadas (`Unidade | Competência | Versão | Publicação`)**.
+
+### Contas de Teste Multi-Perfil (Homologação via `.env`):
+Quando `ENABLE_TEST_USERS=true` e `TEST_USERS_PASSWORD` estiverem configurados no `.env` (mantido `false` em produção), o sistema disponibiliza contas de teste isoladas para cada perfil:
+- `teste.admin` ou `teste.administrador` *(Administrador do Sistema)*
+- `teste.divgp` *(Gerente DIVGP)*
+- `teste.chefe.unidade` *(Chefe de Unidade)*
+- `teste.posto` *(Supervisor de Posto de Serviço)*
+- `teste.colaborador` *(Colaborador Comum)*
 
 ### Autenticação Obrigatória nas Rotas Internas e Isolamento da Consulta Pública:
 - **Proteção das Rotas Internas:** Todas as rotas administrativas e de gestão (`/grade`, `/painel-divgp`, `/funcionarios`, etc.) exigem login ativo e redirecionam acessos anônimos para `/login?redirect=...`.

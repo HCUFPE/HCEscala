@@ -5,6 +5,10 @@ import api from '../services/api';
 interface User {
   username: string;
   groups: string[];
+  gerencia_nivel?: string;
+  is_divgp_gerente?: boolean;
+  is_system_admin?: boolean;
+  has_explicit_gerencia?: boolean;
   givenName?: string[];
   userPrincipalName?: string[];
   title?: string[];
@@ -28,24 +32,45 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(initialUser);
 
   const isAuthenticated = computed(() => !!accessToken.value);
+
+  // Perfil Administrador do Sistema (exclusivo TI/SETISD sem gerência local restritiva, ou conta admin/root)
+  const isSystemAdmin = computed(() => {
+    if (!user.value) return false;
+    const uname = (user.value.username || "").toLowerCase();
+    if (uname === "admin" || uname === "root") return true;
+    if (typeof user.value.is_system_admin === "boolean") {
+      return user.value.is_system_admin;
+    }
+    if (user.value.has_explicit_gerencia && !["DIVGP_ADMIN", "DIGP_ADMIN"].includes(user.value.gerencia_nivel || "")) {
+      return false;
+    }
+    const ADMIN_GROUP = "GLO-SEC-HCPE-SETISD";
+    return user.value.groups?.includes(ADMIN_GROUP) || false;
+  });
+
   const isAdmin = computed(() => {
-    const ADMIN_GROUP = "GLO-SEC-HCPE-SETISD"; 
+    if (!user.value) return false;
+    if (isSystemAdmin.value) return true;
+    if (user.value.has_explicit_gerencia) {
+      return (
+        user.value.is_divgp_gerente === true ||
+        user.value.gerencia_nivel === "DIVGP_ADMIN" ||
+        user.value.gerencia_nivel === "DIGP_ADMIN"
+      );
+    }
     return (
-      user.value?.groups?.includes(ADMIN_GROUP) ||
-      user.value?.groups?.includes("DIVGP") ||
-      user.value?.groups?.includes("DIGP") ||
-      user.value?.username === "admin" ||
+      user.value.is_divgp_gerente === true ||
+      user.value.gerencia_nivel === "DIVGP_ADMIN" ||
+      user.value.gerencia_nivel === "DIGP_ADMIN" ||
+      user.value.groups?.includes("DIVGP") ||
+      user.value.groups?.includes("DIVGP.") ||
+      user.value.groups?.includes("DIGP") ||
       false
     );
   });
 
   const isDivgp = computed(() => {
-    return (
-      isAdmin.value ||
-      user.value?.groups?.includes("DIVGP") ||
-      user.value?.groups?.includes("DIGP") ||
-      false
-    );
+    return isAdmin.value;
   });
 
   function setToken(token: string) {
@@ -134,6 +159,7 @@ export const useAuthStore = defineStore('auth', () => {
     accessToken, 
     user, 
     isAuthenticated, 
+    isSystemAdmin,
     isAdmin, 
     isDivgp,
     login, 

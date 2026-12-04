@@ -54,7 +54,7 @@ class FuncionarioProvider:
         await registrar_log(
             session=session,
             usuario=login,
-            tela="Funcionários",
+            tela="Colaboradores",
             tabela="funcionarios",
             operacao="INSERT",
             registro_id=novo.id,
@@ -84,7 +84,7 @@ class FuncionarioProvider:
         await registrar_log(
             session=session,
             usuario=login,
-            tela="Funcionários",
+            tela="Colaboradores",
             tabela="funcionarios",
             operacao="UPDATE",
             registro_id=id,
@@ -109,7 +109,7 @@ class FuncionarioProvider:
             await registrar_log(
                 session=session,
                 usuario=login,
-                tela="Funcionários",
+                tela="Colaboradores",
                 tabela="funcionarios",
                 operacao="DELETE",
                 registro_id=id,
@@ -260,6 +260,13 @@ class FuncionarioProvider:
                 estava_no_antigo = bool(d_old_ini and d_old_fim and d_old_ini <= d_dt <= d_old_fim)
 
                 if em_ferias_agora:
+                    if d_dt.weekday() == 6:
+                        # Não colocar FE no domingo; remove marcação FE legada se existir
+                        if d_num in dias_map:
+                            sig_atual = (dias_map[d_num].legenda_sigla or "").strip().upper()
+                            if sig_atual in ("FE", "FERIAS", "FÉRIAS") or sig_atual.startswith("FE"):
+                                await session.delete(dias_map[d_num])
+                        continue
                     if d_num in dias_map:
                         dias_map[d_num].legenda_sigla = "FE"
                         dias_map[d_num].escala_id = None
@@ -317,7 +324,7 @@ class FuncionarioProvider:
                             )
                             for d_num in range(1, m_last + 1):
                                 d_dt = date(cur_y, cur_m, d_num)
-                                if _esta_em_ferias(d_dt):
+                                if _esta_em_ferias(d_dt) and d_dt.weekday() != 6:
                                     nova_g.dias.append(GradeDia(dia=d_num, legenda_sigla="FE", descricao="Férias"))
                             session.add(nova_g)
                             await session.flush()
@@ -348,7 +355,7 @@ class FuncionarioProvider:
             await registrar_log(
                 session=session,
                 usuario=login,
-                tela="Funcionários (Férias)",
+                tela="Colaboradores (Férias)",
                 tabela="funcionarios_ferias",
                 operacao="INSERT",
                 registro_id=novas_ferias.id,
@@ -405,7 +412,7 @@ class FuncionarioProvider:
             await registrar_log(
                 session=session,
                 usuario=login,
-                tela="Funcionários (Férias)",
+                tela="Colaboradores (Férias)",
                 tabela="funcionarios_ferias",
                 operacao="UPDATE",
                 registro_id=ferias_obj.id,
@@ -448,7 +455,7 @@ class FuncionarioProvider:
             await registrar_log(
                 session=session,
                 usuario=login,
-                tela="Funcionários (Férias)",
+                tela="Colaboradores (Férias)",
                 tabela="funcionarios_ferias",
                 operacao="DELETE",
                 registro_id=id,

@@ -270,6 +270,7 @@ async def lifespan(app: FastAPI):
                         ("devolvido_por", "VARCHAR(100)"),
                         ("data_devolucao", "DATETIME"),
                         ("justificativa_devolucao", "VARCHAR(500)"),
+                        ("carga_horaria_informada", "REAL"),
                     ]
                     for col_name, col_type in novas_colunas_grades:
                         if col_name not in grade_cols:
@@ -384,6 +385,7 @@ async def lifespan(app: FastAPI):
                             mes INTEGER NOT NULL,
                             ano INTEGER NOT NULL,
                             status VARCHAR(50) NOT NULL DEFAULT 'Rascunho',
+                            carga_horaria_informada REAL,
                             observacao VARCHAR(500),
                             enviado_por VARCHAR(100),
                             data_envio DATETIME,
@@ -407,13 +409,13 @@ async def lifespan(app: FastAPI):
                     """)
                     cursor.execute("""
                         INSERT OR IGNORE INTO grades_new (
-                            id, funcionario_id, uorg_id, posto_id, mes, ano, status, observacao,
+                            id, funcionario_id, uorg_id, posto_id, mes, ano, status, carga_horaria_informada, observacao,
                             enviado_por, data_envio, revisado_por, data_revisao, aprovado_por, data_aprovacao,
                             publicado_por, data_publicacao, versao_publicada, devolvido_por, data_devolucao,
                             justificativa_devolucao, login, data_alteracao
                         )
                         SELECT
-                            id, funcionario_id, uorg_id, posto_id, mes, ano, status, observacao,
+                            id, funcionario_id, uorg_id, posto_id, mes, ano, status, carga_horaria_informada, observacao,
                             enviado_por, data_envio, revisado_por, data_revisao, aprovado_por, data_aprovacao,
                             publicado_por, data_publicacao, versao_publicada, devolvido_por, data_devolucao,
                             justificativa_devolucao, login, data_alteracao

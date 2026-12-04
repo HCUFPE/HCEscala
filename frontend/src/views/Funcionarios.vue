@@ -3,7 +3,7 @@
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-bold text-gray-800">Funcionários</h1>
+        <h1 class="text-2xl font-bold text-gray-800">Colaboradores</h1>
         <p class="text-sm text-gray-500 mt-1">Gerenciamento de colaboradores, vínculos, escalas, lotações e férias</p>
       </div>
       <div class="flex items-center gap-2">
@@ -12,7 +12,7 @@
           class="inline-flex items-center justify-center gap-2 bg-paper-primary hover:bg-paper-primary-hover text-white px-4 py-2.5 rounded-lg text-sm font-medium transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-paper-primary focus:ring-offset-2 shrink-0 cursor-pointer"
         >
           <PlusIcon class="h-5 w-5" />
-          <span>Novo Funcionário</span>
+          <span>Novo Colaborador</span>
         </button>
       </div>
     </div>
@@ -114,7 +114,7 @@
       <!-- Filter Stats & Clear Button (Igual à tela de Grades) -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-gray-500 pt-3 border-t border-gray-100">
         <div>
-          Exibindo <b class="text-gray-900">{{ filteredFuncionarios.length }}</b> de <b class="text-gray-900">{{ funcionarios.length }}</b> funcionários
+          Exibindo <b class="text-gray-900">{{ filteredFuncionarios.length }}</b> de <b class="text-gray-900">{{ funcionarios.length }}</b> colaboradores
         </div>
         <button 
           v-if="hasActiveFilters" 
@@ -189,13 +189,13 @@
               <td colspan="9" class="px-4 py-10 text-center text-gray-500">
                 <div class="inline-flex items-center gap-2">
                   <ArrowPathIcon class="h-5 w-5 animate-spin text-paper-primary" />
-                  <span>Carregando funcionários...</span>
+                  <span>Carregando colaboradores...</span>
                 </div>
               </td>
             </tr>
             <tr v-else-if="filteredFuncionarios.length === 0">
               <td colspan="9" class="px-4 py-10 text-center text-gray-500">
-                Nenhum funcionário encontrado com os filtros selecionados.
+                Nenhum colaborador encontrado com os filtros selecionados.
               </td>
             </tr>
             <tr v-else v-for="item in filteredFuncionarios" :key="item.id" class="hover:bg-gray-50/80 transition-colors">
@@ -248,14 +248,14 @@
                 <button 
                   @click="openModal(item)" 
                   class="text-paper-primary hover:text-paper-primary-hover p-1.5 rounded-full hover:bg-paper-primary/10 transition-colors inline-flex cursor-pointer" 
-                  title="Editar funcionário, lotações ou férias"
+                  title="Editar colaborador, lotações ou férias"
                 >
                   <PencilSquareIcon class="h-5 w-5" />
                 </button>
                 <button 
                   @click="deleteFuncionario(item.id)" 
                   class="text-paper-danger hover:text-paper-danger-hover p-1.5 rounded-full hover:bg-paper-danger/10 transition-colors inline-flex cursor-pointer" 
-                  title="Excluir funcionário"
+                  title="Excluir colaborador"
                 >
                   <TrashIcon class="h-5 w-5" />
                 </button>
@@ -273,7 +273,7 @@
         <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/70 shrink-0">
           <div>
             <h3 class="text-lg font-semibold text-gray-800">
-              {{ isEditing ? `Editar: ${form.nome || 'Funcionário'}` : 'Novo Funcionário' }}
+              {{ isEditing ? `Editar: ${form.nome || 'Colaborador'}` : 'Novo Colaborador' }}
             </h3>
             <p class="text-xs text-gray-500 mt-0.5">
               {{ isEditing ? 'Atualize os dados cadastrais, lotações e períodos de férias' : 'Preencha os dados cadastrais iniciais' }}
@@ -446,7 +446,7 @@
             <div v-if="!isEditing" class="p-6 text-center text-gray-500 bg-gray-50 rounded-xl border border-gray-200">
               <ExclamationCircleIcon class="h-8 w-8 mx-auto text-gray-400 mb-2" />
               <p class="font-medium text-gray-700">Salve os dados gerais primeiro</p>
-              <p class="text-xs text-gray-500 mt-1">Após cadastrar o funcionário, você poderá vincular lotações e postos.</p>
+              <p class="text-xs text-gray-500 mt-1">Após cadastrar o colaborador, você poderá vincular lotações e postos.</p>
             </div>
 
             <div v-else class="space-y-4">
@@ -621,7 +621,7 @@
             <div v-if="!isEditing" class="p-6 text-center text-gray-500 bg-gray-50 rounded-xl border border-gray-200">
               <ExclamationCircleIcon class="h-8 w-8 mx-auto text-gray-400 mb-2" />
               <p class="font-medium text-gray-700">Salve os dados gerais primeiro</p>
-              <p class="text-xs text-gray-500 mt-1">Após cadastrar o funcionário, você poderá registrar períodos de férias.</p>
+              <p class="text-xs text-gray-500 mt-1">Após cadastrar o colaborador, você poderá registrar períodos de férias.</p>
             </div>
 
             <div v-else class="space-y-4">
@@ -757,7 +757,7 @@
               class="px-4 py-2 text-sm font-medium text-white bg-paper-primary hover:bg-paper-primary-hover rounded-lg disabled:opacity-50 flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
             >
               <ArrowPathIcon v-if="saving" class="h-4 w-4 animate-spin" />
-              <span>{{ isEditing ? 'Salvar Alterações' : 'Cadastrar Funcionário' }}</span>
+              <span>{{ isEditing ? 'Salvar Alterações' : 'Cadastrar Colaborador' }}</span>
             </button>
           </div>
         </div>
@@ -1346,8 +1346,8 @@ const fetchData = async () => {
     if (resFunc.status === 'fulfilled') {
       funcionarios.value = Array.isArray(resFunc.value.data) ? resFunc.value.data : [];
     } else {
-      console.error('Erro ao carregar funcionários:', resFunc.reason);
-      errorBanner.value = resFunc.reason?.response?.data?.detail || 'Erro ao carregar lista de funcionários.';
+      console.error('Erro ao carregar colaboradores:', resFunc.reason);
+      errorBanner.value = resFunc.reason?.response?.data?.detail || 'Erro ao carregar lista de colaboradores.';
     }
 
     if (resCar.status === 'fulfilled') cargos.value = Array.isArray(resCar.value.data) ? resCar.value.data : [];
@@ -1472,7 +1472,7 @@ const saveFuncionario = async () => {
 
     if (isEditing.value && form.id) {
       const res = await api.put(`/api/funcionarios/${form.id}`, payload);
-      successBanner.value = `Funcionário "${trimmedNome}" atualizado com sucesso!`;
+      successBanner.value = `Colaborador "${trimmedNome}" atualizado com sucesso!`;
       errorBanner.value = '';
       
       // Update form data from server
@@ -1482,15 +1482,15 @@ const saveFuncionario = async () => {
       }
     } else {
       await api.post('/api/funcionarios', payload);
-      successBanner.value = `Funcionário "${trimmedNome}" cadastrado com sucesso!`;
+      successBanner.value = `Colaborador "${trimmedNome}" cadastrado com sucesso!`;
       errorBanner.value = '';
     }
 
     closeModal();
     await fetchData();
   } catch (err: any) {
-    console.error('Erro ao salvar funcionário:', err);
-    const msg = err.response?.data?.detail || 'Erro ao salvar funcionário no servidor.';
+    console.error('Erro ao salvar colaborador:', err);
+    const msg = err.response?.data?.detail || 'Erro ao salvar colaborador no servidor.';
     modalError.value = msg;
     errorBanner.value = msg;
   } finally {
@@ -1501,18 +1501,18 @@ const saveFuncionario = async () => {
 // Delete Funcionario
 const deleteFuncionario = async (id: number) => {
   const func = funcionarios.value.find(f => f.id === id);
-  const nomeFunc = func?.nome || 'este funcionário';
+  const nomeFunc = func?.nome || 'este colaborador';
   if (!confirm(`Tem certeza de que deseja excluir ${nomeFunc}? Esta ação apagará também suas lotações e férias.`)) {
     return;
   }
 
   try {
     await api.delete(`/api/funcionarios/${id}`);
-    successBanner.value = `Funcionário "${nomeFunc}" excluído com sucesso.`;
+    successBanner.value = `Colaborador "${nomeFunc}" excluído com sucesso.`;
     await fetchData();
   } catch (err: any) {
     console.error('Erro ao excluir:', err);
-    errorBanner.value = err.response?.data?.detail || 'Erro ao excluir o funcionário.';
+    errorBanner.value = err.response?.data?.detail || 'Erro ao excluir o colaborador.';
   }
 };
 
@@ -1582,7 +1582,7 @@ const submitCloseLotacao = async () => {
 // Save Lotação (com opção de fechar a anterior)
 const saveLotacao = async () => {
   if (!form.id) {
-    modalError.value = 'Funcionário não identificado.';
+    modalError.value = 'Colaborador não identificado.';
     return;
   }
   if (!lotacaoForm.unidade_id) {
@@ -1700,7 +1700,7 @@ const saveFerias = async () => {
     return;
   }
   if (!form.id) {
-    modalError.value = 'Funcionário não identificado.';
+    modalError.value = 'Colaborador não identificado.';
     return;
   }
   if (!feriasForm.data_inicio || !feriasForm.data_fim) {

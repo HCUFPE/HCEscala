@@ -7,22 +7,18 @@
           <h1 class="text-xl sm:text-2xl font-black text-paper-sidebar tracking-tight">
             HC Escalas | Consulta Pública
           </h1>
-          <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-            🟢 Escalas Oficialmente Publicadas pela DIVGP
-          </span>
         </div>
         <p class="text-xs sm:text-sm text-gray-600">
-          Consulte as escalas mensais publicadas por Unidade, Posto de Serviço, Colaborador, Mês e Ano, com visualização web, impressão, geração de PDF e histórico de publicações anteriores.
+          Consulte as escalas mensais publicadas por Unidade, Posto de Serviço, Colaborador, Mês e Ano, com visualização web, impressão e geração de PDF.
         </p>
       </div>
 
-      <!-- Ações Rápidas: Visualização / Impressão / PDF / Histórico -->
+      <!-- Ações Rápidas: Visualização / Impressão / PDF -->
       <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          @click="activeResultTab = 'visualizacao'"
-          class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border"
-          :class="activeResultTab === 'visualizacao' ? 'bg-paper-primary text-white border-paper-primary shadow-xs' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'"
+          @click="consultarEscalas"
+          class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border bg-paper-primary text-white border-paper-primary shadow-xs"
         >
           <TableCellsIcon class="h-4 w-4" />
           <span>Visualização Web ({{ escalasPublicadas.length }})</span>
@@ -48,17 +44,6 @@
         >
           <DocumentArrowDownIcon class="h-4 w-4" />
           <span>Gerar PDF</span>
-        </button>
-
-        <button
-          type="button"
-          @click="openAbaHistorico"
-          class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border"
-          :class="activeResultTab === 'historico' ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs' : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-50'"
-          title="Consultar escalas de meses anteriores e histórico de versões publicadas"
-        >
-          <ClockIcon class="h-4 w-4" />
-          <span>Histórico & Escalas Anteriores</span>
         </button>
       </div>
     </div>
@@ -98,7 +83,7 @@
           >
             <option :value="undefined">Todas as Unidades Publicadas</option>
             <option v-for="u in unidadesOrdenadas" :key="u.id" :value="u.id">
-              {{ u.nome }}{{ u.possui_publicadas ? ' (Publicada)' : '' }}
+              {{ u.nome }}
             </option>
           </select>
         </div>
@@ -190,9 +175,9 @@
     </div>
 
     <!-- ========================================================================= -->
-    <!-- RESULTADO ABA 1: ESCALA PUBLICADA • VISUALIZAÇÃO WEB                      -->
+    <!-- RESULTADO: ESCALA PUBLICADA • VISUALIZAÇÃO WEB                            -->
     <!-- ========================================================================= -->
-    <div v-if="activeResultTab === 'visualizacao'" class="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
+    <div class="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
       <!-- Cabeçalho do Resultado -->
       <div class="bg-paper-sidebar text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 flex-wrap">
@@ -204,16 +189,10 @@
           <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/40">
             {{ escalasPublicadas.length }} escala(s) publicada(s)
           </span>
-          <span
-            v-if="ultimaVersaoDaUnidade"
-            class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-400 text-gray-950"
-          >
-            Versão Publicada v{{ ultimaVersaoDaUnidade.versao }} · {{ formatDateTimeBR(ultimaVersaoDaUnidade.data_publicacao) }}
-          </span>
         </div>
 
         <div class="flex items-center gap-2 text-xs text-blue-200">
-          <span>Escala publicada • Visualização • Impressão • Histórico</span>
+          <span>Escala publicada • Visualização • Impressão • PDF</span>
         </div>
       </div>
 
@@ -275,7 +254,7 @@
           <tbody class="divide-y divide-gray-100">
             <tr
               v-for="row in escalasPublicadas"
-              :key="`${row.funcionario_id}-${row.unidade_id}`"
+              :key="`${row.funcionario_id}-${row.unidade_id}-${row.posto_id || 0}`"
               class="hover:bg-blue-50/30 transition-colors"
             >
               <!-- Colaborador / Unidade / Posto -->
@@ -341,13 +320,13 @@
 
               <!-- Carga Horária -->
               <td class="px-2 py-2 text-center border-r border-gray-200 font-mono font-bold text-[11px] text-gray-800 whitespace-nowrap">
-                {{ row.total_horas_escaladas }}h / {{ row.carga_horaria_mensal_teto }}h
+                {{ row.total_horas_escaladas || 0 }}h
               </td>
 
               <!-- Dados da Publicação Oficial -->
               <td class="px-2 py-2 text-center whitespace-nowrap">
                 <span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                  🟢 Publicada {{ row.versao_publicada ? `(v${row.versao_publicada})` : '' }}
+                  🟢 Publicada
                 </span>
                 <div v-if="row.data_publicacao" class="text-[9px] text-gray-500 font-mono mt-0.5">
                   {{ formatDateTimeBR(row.data_publicacao) }}
@@ -375,253 +354,6 @@
         </div>
       </div>
     </div>
-
-    <!-- ========================================================================= -->
-    <!-- RESULTADO ABA 2: HISTÓRICO DE ESCALAS PUBLICADAS (MESES ANTERIORES)       -->
-    <!-- ========================================================================= -->
-    <div v-else class="space-y-6">
-      <!-- Tabela Principal do Histórico de Escalas (Unidade | Competência | Versão | Publicação) -->
-      <div class="bg-white rounded-2xl border border-gray-200 shadow-xs p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 class="text-sm font-bold text-paper-sidebar uppercase flex items-center gap-2">
-              <ClockIcon class="h-4 w-4 text-paper-primary" />
-              <span>Histórico de Escalas Publicadas (Consulta de Meses Anteriores)</span>
-            </h3>
-            <p class="text-xs text-gray-500 mt-0.5">
-              Histórico consolidado das escalas publicadas e republicadas por Unidade e Competência. Clique em uma competência para consultar a escala daquele mês.
-            </p>
-          </div>
-          <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
-            {{ historicoUnidadesCompetencias.length }} registro(s) no histórico
-          </span>
-        </div>
-
-        <div v-if="loadingHistorico" class="py-10 text-center text-xs text-gray-500">
-          Carregando histórico de escalas publicadas...
-        </div>
-
-        <div v-else-if="historicoUnidadesCompetencias.length === 0" class="py-10 text-center text-xs text-gray-500">
-          Nenhum registro de histórico encontrado para os filtros informados.
-        </div>
-
-        <div v-else class="overflow-x-auto border border-gray-200 rounded-xl">
-          <table class="w-full text-xs text-left">
-            <thead class="bg-gray-50 text-paper-sidebar uppercase font-bold text-[11px] border-b border-gray-200">
-              <tr>
-                <th class="px-4 py-3">Unidade</th>
-                <th class="px-4 py-3">Competência</th>
-                <th class="px-4 py-3 text-center">Versão</th>
-                <th class="px-4 py-3 text-center">Publicação</th>
-                <th class="px-4 py-3 text-center">Data & Responsável</th>
-                <th class="px-4 py-3 text-center">Ações de Consulta</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-              <tr
-                v-for="item in historicoUnidadesCompetencias"
-                :key="item.id"
-                class="hover:bg-slate-50 transition-colors"
-              >
-                <td class="px-4 py-3">
-                  <div class="font-bold text-gray-900 text-xs">{{ item.unidade }}</div>
-                  <div class="text-[10px] text-gray-500">{{ item.total_escalas_publicadas }} escala(s) publicada(s)</div>
-                </td>
-                <td class="px-4 py-3 font-bold text-paper-sidebar">
-                  {{ item.competencia }}
-                </td>
-                <td class="px-4 py-3 text-center">
-                  <span class="px-2.5 py-0.5 rounded-md font-mono font-black text-xs bg-slate-100 text-slate-800 border border-slate-300">
-                    {{ item.versao }}
-                  </span>
-                </td>
-                <td class="px-4 py-3 text-center">
-                  <span
-                    class="px-2.5 py-1 rounded-full text-[10.5px] font-bold border inline-flex items-center gap-1"
-                    :class="item.is_republicacao ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-emerald-100 text-emerald-900 border-emerald-300'"
-                  >
-                    <span>{{ item.is_republicacao ? '🔄 Republicada' : '🟢 Publicada' }}</span>
-                  </span>
-                  <div v-if="item.motivo_republicacao" class="text-[10px] text-gray-500 truncate max-w-[200px] mx-auto mt-0.5" :title="item.motivo_republicacao">
-                    {{ item.motivo_republicacao }}
-                  </div>
-                </td>
-                <td class="px-4 py-3 text-center text-[11px] text-gray-600">
-                  <div v-if="item.data_publicacao" class="font-mono font-semibold text-gray-800">
-                    {{ formatDateTimeBR(item.data_publicacao) }}
-                  </div>
-                  <div v-if="item.publicado_por" class="text-[10px] text-gray-400">
-                    por {{ item.publicado_por }}
-                  </div>
-                </td>
-                <td class="px-4 py-3 text-center space-x-1.5 whitespace-nowrap">
-                  <button
-                    type="button"
-                    @click="consultarCompetenciaUnidade(item)"
-                    class="px-3 py-1.5 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
-                  >
-                    Consultar Mês ({{ item.competencia }})
-                  </button>
-                  <button
-                    v-if="item.possui_snapshot && item.versao_id"
-                    type="button"
-                    @click="visualizarSnapshotVersaoPublica(item.versao_id)"
-                    class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-bold cursor-pointer"
-                    title="Visualizar snapshot exato preservado desta versão"
-                  >
-                    Ver Versão v{{ item.versao }}
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Seção 2: Consulta Nominal de Escalas Publicadas Anteriores (Por Colaborador) -->
-      <div class="bg-white rounded-2xl border border-gray-200 shadow-xs p-5 space-y-4">
-        <div>
-          <h3 class="text-sm font-bold text-paper-sidebar uppercase">
-            Histórico Nominal por Colaborador (Meses Anteriores)
-          </h3>
-          <p class="text-xs text-gray-500">
-            Clique em "Abrir Escala Publicada" para carregar a escala daquele período na visualização web ou gerar PDF.
-          </p>
-        </div>
-
-        <div v-if="loadingHistorico" class="py-10 text-center text-xs text-gray-500">
-          Carregando histórico nominal de escalas publicadas...
-        </div>
-
-        <div v-else-if="historicoEscalasPublicadas.length === 0" class="py-10 text-center text-xs text-gray-500">
-          Nenhuma escala publicada encontrada no histórico para os filtros informados.
-        </div>
-
-        <div v-else class="overflow-x-auto border border-gray-200 rounded-xl">
-          <table class="w-full text-xs text-left">
-            <thead class="bg-gray-50 text-gray-700 uppercase font-bold text-[10.5px] border-b border-gray-200">
-              <tr>
-                <th class="px-3.5 py-2.5">Competência</th>
-                <th class="px-3.5 py-2.5">Colaborador (SIAPE)</th>
-                <th class="px-3.5 py-2.5">Cargo</th>
-                <th class="px-3.5 py-2.5">Unidade / Posto de Serviço</th>
-                <th class="px-3.5 py-2.5 text-center">Versão</th>
-                <th class="px-3.5 py-2.5 text-center">Publicação</th>
-                <th class="px-3.5 py-2.5 text-center">Ação</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-              <tr v-for="h in historicoEscalasPublicadas" :key="h.grade_id" class="hover:bg-slate-50">
-                <td class="px-3.5 py-2.5 font-bold text-paper-sidebar">
-                  {{ mesesNomes[h.mes - 1] }}/{{ h.ano }}
-                </td>
-                <td class="px-3.5 py-2.5">
-                  <div class="font-bold text-gray-900">{{ h.nome }}</div>
-                  <div class="text-[10px] text-gray-500 font-mono">SIAPE: {{ h.matricula }}</div>
-                </td>
-                <td class="px-3.5 py-2.5 text-gray-700">{{ h.cargo }}</td>
-                <td class="px-3.5 py-2.5">
-                  <div class="font-semibold text-gray-800">{{ h.unidade_nome }}</div>
-                  <div class="text-[10px] text-gray-500">Posto: {{ h.posto_nome }}</div>
-                </td>
-                <td class="px-3.5 py-2.5 text-center font-mono font-bold">
-                  {{ h.versao_publicada || 1 }}
-                </td>
-                <td class="px-3.5 py-2.5 text-center">
-                  <span
-                    class="px-2 py-0.5 rounded-full text-[10px] font-bold border"
-                    :class="(h.versao_publicada && h.versao_publicada > 1) ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-emerald-100 text-emerald-900 border-emerald-300'"
-                  >
-                    {{ (h.versao_publicada && h.versao_publicada > 1) ? '🔄 Republicada' : '🟢 Publicada' }}
-                  </span>
-                </td>
-                <td class="px-3.5 py-2.5 text-center">
-                  <button
-                    type="button"
-                    @click="abrirEscalaDoHistorico(h)"
-                    class="px-3 py-1.5 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
-                  >
-                    Abrir Escala Publicada
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal: Snapshot Preservado de Versão Anterior Publicada -->
-    <div
-      v-if="showSnapshotModal && snapshotVersaoDetalhe"
-      class="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50"
-      @click.self="showSnapshotModal = false"
-    >
-      <div class="bg-white rounded-2xl shadow-xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[85vh]">
-        <div class="px-6 py-4 bg-paper-sidebar text-white flex items-center justify-between">
-          <div>
-            <h3 class="text-base font-bold">
-              Versão Publicada Preservada v{{ snapshotVersaoDetalhe.versao }} · {{ snapshotVersaoDetalhe.uorg_nome }}
-            </h3>
-            <p class="text-xs text-blue-200">
-              {{ mesesNomes[snapshotVersaoDetalhe.mes - 1] }} / {{ snapshotVersaoDetalhe.ano }} · Publicada em {{ formatDateTimeBR(snapshotVersaoDetalhe.data_publicacao) }} por {{ snapshotVersaoDetalhe.publicado_por }}
-            </p>
-          </div>
-          <button @click="showSnapshotModal = false" class="text-white hover:text-gray-300 text-xl font-bold p-1 cursor-pointer">&times;</button>
-        </div>
-
-        <div class="p-6 overflow-y-auto flex-1">
-          <div class="overflow-x-auto border border-gray-200 rounded-xl">
-            <table class="w-full text-xs text-left">
-              <thead class="bg-gray-50 text-gray-700 uppercase font-bold text-[10.5px] border-b border-gray-200">
-                <tr>
-                  <th class="px-3 py-2">Colaborador (SIAPE)</th>
-                  <th class="px-3 py-2">Cargo / Posto</th>
-                  <th class="px-3 py-2 text-center">Carga Horária</th>
-                  <th class="px-3 py-2">Turnos Alocados na Versão v{{ snapshotVersaoDetalhe.versao }}</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100">
-                <tr v-for="esc in snapshotVersaoDetalhe.escalas" :key="esc.funcionario_id" class="hover:bg-gray-50">
-                  <td class="px-3 py-2">
-                    <div class="font-bold text-gray-900">{{ esc.nome }}</div>
-                    <div class="text-[10px] text-gray-500 font-mono">SIAPE: {{ esc.matricula }}</div>
-                  </td>
-                  <td class="px-3 py-2 text-[11px] text-gray-600">
-                    <div>{{ esc.cargo }}</div>
-                    <div class="text-[10px] text-gray-400">Posto: {{ esc.posto_nome }}</div>
-                  </td>
-                  <td class="px-3 py-2 text-center font-mono font-bold">
-                    {{ esc.total_horas_escaladas }}h / {{ esc.carga_horaria_mensal_teto }}h
-                  </td>
-                  <td class="px-3 py-2">
-                    <div class="flex flex-wrap gap-1">
-                      <span
-                        v-for="d in esc.dias"
-                        :key="d.dia"
-                        class="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300"
-                      >
-                        D{{ d.dia }}:{{ d.sigla || (d.is_ferias ? 'FE' : '-') }}
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end">
-          <button
-            type="button"
-            @click="showSnapshotModal = false"
-            class="px-5 py-2 bg-paper-primary hover:bg-paper-primary-hover text-white rounded-lg text-xs font-bold cursor-pointer"
-          >
-            Fechar
-          </button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -631,10 +363,9 @@ import {
   MagnifyingGlassIcon,
   PrinterIcon,
   DocumentArrowDownIcon,
-  ClockIcon,
   TableCellsIcon
 } from '@heroicons/vue/24/outline';
-import gradeService, { UnidadePublicacaoVersaoItem, HistoricoEscalaPublicadaUnidadeItem } from '../services/gradeService';
+import gradeService from '../services/gradeService';
 
 const mesesNomes = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -650,9 +381,7 @@ const filtroUnidadeId = ref<number | undefined>(undefined);
 const filtroPostoId = ref<number | undefined>(undefined);
 const filtroColaborador = ref<string>('');
 
-const activeResultTab = ref<'visualizacao' | 'historico'>('visualizacao');
 const loading = ref<boolean>(false);
-const loadingHistorico = ref<boolean>(false);
 
 const unidadesOpcoes = ref<any[]>([]);
 const postosOpcoes = ref<any[]>([]);
@@ -661,12 +390,6 @@ const legendasCatalogo = ref<any[]>([]);
 const competenciasDisponiveis = ref<Array<{ mes: number; ano: number; total_publicadas: number }>>([]);
 
 const escalasPublicadas = ref<any[]>([]);
-const versoesPublicadasMes = ref<any[]>([]);
-const historicoEscalasPublicadas = ref<any[]>([]);
-const historicoUnidadesCompetencias = ref<HistoricoEscalaPublicadaUnidadeItem[]>([]);
-
-const showSnapshotModal = ref<boolean>(false);
-const snapshotVersaoDetalhe = ref<UnidadePublicacaoVersaoItem | null>(null);
 
 const totalDiasMes = computed(() => new Date(filtroAno.value, filtroMes.value, 0).getDate());
 
@@ -692,7 +415,12 @@ const unidadesOrdenadas = computed(() => {
 const postosFiltrados = computed(() => {
   let list = [...postosOpcoes.value];
   if (filtroUnidadeId.value) {
-    list = list.filter(p => Number(p.uorg_id) === Number(filtroUnidadeId.value));
+    const targetId = Number(filtroUnidadeId.value);
+    list = list.filter(
+      p =>
+        Number(p.uorg_id) === targetId ||
+        (Array.isArray(p.uorg_ids) && p.uorg_ids.map(Number).includes(targetId))
+    );
   }
   return list.sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' }));
 });
@@ -707,10 +435,6 @@ const postoSelecionadoNome = computed(() => {
   if (!filtroPostoId.value) return '';
   const found = postosOpcoes.value.find(p => Number(p.id) === Number(filtroPostoId.value));
   return found ? found.nome : '';
-});
-
-const ultimaVersaoDaUnidade = computed(() => {
-  return versoesPublicadasMes.value.length > 0 ? versoesPublicadasMes.value[0] : null;
 });
 
 const formatDateTimeBR = (isoStr?: string | null): string => {
@@ -811,7 +535,6 @@ const consultarEscalas = async () => {
       incluir_subordinadas: true
     });
     escalasPublicadas.value = res.escalas || [];
-    versoesPublicadasMes.value = res.versoes_publicadas || [];
   } catch (err) {
     console.error('Erro na consulta pública de escalas:', err);
     escalasPublicadas.value = [];
@@ -820,63 +543,10 @@ const consultarEscalas = async () => {
   }
 };
 
-const carregarHistoricoPublico = async () => {
-  loadingHistorico.value = true;
-  try {
-    const [histUnidades, histNominal] = await Promise.all([
-      gradeService.getHistoricoEscalasPublicadasUnidades({
-        unidade_id: filtroUnidadeId.value
-      }),
-      gradeService.getConsultaPublicaHistorico({
-        unidade_id: filtroUnidadeId.value,
-        posto_id: filtroPostoId.value,
-        colaborador: filtroColaborador.value.trim() || undefined
-      })
-    ]);
-    historicoUnidadesCompetencias.value = histUnidades || [];
-    historicoEscalasPublicadas.value = histNominal || [];
-  } catch (err) {
-    console.error('Erro ao carregar histórico público:', err);
-  } finally {
-    loadingHistorico.value = false;
-  }
-};
-
-const consultarCompetenciaUnidade = async (item: HistoricoEscalaPublicadaUnidadeItem) => {
-  filtroMes.value = item.mes;
-  filtroAno.value = item.ano;
-  filtroUnidadeId.value = item.unidade_id;
-  activeResultTab.value = 'visualizacao';
-  await consultarEscalas();
-};
-
-const openAbaHistorico = async () => {
-  activeResultTab.value = 'historico';
-  await carregarHistoricoPublico();
-};
-
 const selecionarCompetencia = async (mes: number, ano: number) => {
   filtroMes.value = mes;
   filtroAno.value = ano;
-  activeResultTab.value = 'visualizacao';
   await consultarEscalas();
-};
-
-const abrirEscalaDoHistorico = async (item: any) => {
-  filtroMes.value = item.mes;
-  filtroAno.value = item.ano;
-  filtroUnidadeId.value = item.unidade_id;
-  activeResultTab.value = 'visualizacao';
-  await consultarEscalas();
-};
-
-const visualizarSnapshotVersaoPublica = async (versaoId: number) => {
-  try {
-    snapshotVersaoDetalhe.value = await gradeService.getConsultaPublicaVersaoDetalhe(versaoId);
-    showSnapshotModal.value = true;
-  } catch (err) {
-    console.error('Erro ao carregar snapshot da versão publicada:', err);
-  }
 };
 
 const onUnidadeChange = () => {
@@ -889,9 +559,6 @@ const onColaboradorInput = () => {
   if (searchTimer) clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     consultarEscalas();
-    if (activeResultTab.value === 'historico') {
-      carregarHistoricoPublico();
-    }
   }, 300);
 };
 
@@ -918,9 +585,7 @@ const gerarDocumentoImpressaoPdf = (autoPrint: boolean = true) => {
   const anoVal = filtroAno.value;
   const unidTitulo = unidadeSelecionadaNome.value;
   const postoTitulo = postoSelecionadoNome.value ? ` · Posto: ${postoSelecionadoNome.value}` : '';
-  const versaoInfo = ultimaVersaoDaUnidade.value
-    ? `Versão Publicada: v${ultimaVersaoDaUnidade.value.versao} (${formatDateTimeBR(ultimaVersaoDaUnidade.value.data_publicacao)})`
-    : `Emitido em: ${new Date().toLocaleString('pt-BR')}`;
+  const versaoInfo = `Emitido em: ${new Date().toLocaleString('pt-BR')}`;
 
   let headersDiasHtml = '';
   for (let d = 1; d <= numDias; d++) {
@@ -946,7 +611,7 @@ const gerarDocumentoImpressaoPdf = (autoPrint: boolean = true) => {
         </td>
         ${diasCells}
         <td style="padding:4px; text-align:center; font-size:9.5px; font-weight:bold; border:1px solid #cbd5e1; white-space:nowrap;">
-          ${row.total_horas_escaladas}h / ${row.carga_horaria_mensal_teto}h
+          ${row.total_horas_escaladas || 0}h
         </td>
       </tr>
     `;

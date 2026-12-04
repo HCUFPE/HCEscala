@@ -115,8 +115,25 @@ async def logout(response: Response, request: Request, db: AsyncSession = Depend
     return {"message": "Logged out successfully"}
 
 @router.get("/users/me")
-async def read_users_me(current_user: dict = Depends(auth_handler.decode_token)):
+async def read_users_me(current_user: dict = Depends(auth_handler.decode_token), db: AsyncSession = Depends(get_app_db_session)):
     """
     Returns the current user's information.
     """
-    return current_user
+    from ..providers.gerencia_provider import GerenciaProvider
+
+    user_data = dict(current_user)
+    username = user_data.get("username") or user_data.get("sub") or ""
+    groups = user_data.get("groups") or []
+    try:
+        scope = await GerenciaProvider.get_user_scope(db, username, groups)
+        nivel = scope.get("nivel") or "COLABORADOR"
+        user_data["gerencia_nivel"] = nivel
+        user_data["is_divgp_gerente"] = nivel in ("DIVGP_ADMIN", "DIGP_ADMIN") or bool(scope.get("is_admin"))
+        user_data["is_system_admin"] = bool(scope.get("is_system_admin"))
+        user_data["has_explicit_gerencia"] = bool(scope.get("has_explicit_gerencia"))
+    except Exception:
+        user_data["gerencia_nivel"] = "COLABORADOR"
+        user_data["is_divgp_gerente"] = False
+        user_data["is_system_admin"] = False
+        user_data["has_explicit_gerencia"] = False
+    return user_data

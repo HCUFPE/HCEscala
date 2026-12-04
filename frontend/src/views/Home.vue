@@ -67,7 +67,7 @@
           <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <UserGroupIcon class="h-5 w-5" />
           </div>
-          <h3 class="font-bold text-gray-900 text-sm">Funcionários & Lotações</h3>
+          <h3 class="font-bold text-gray-900 text-sm">Colaboradores & Lotações</h3>
           <p class="text-xs text-gray-500 mt-1">Cadastro de profissionais, múltiplos vínculos, postos de trabalho e férias.</p>
         </div>
         <span class="text-xs text-paper-primary font-bold mt-4 inline-flex items-center gap-1 group-hover:translate-x-1 transition-transform">
@@ -76,6 +76,7 @@
       </router-link>
 
       <router-link 
+        v-if="authStore.isDivgp"
         to="/feriados" 
         class="bg-white p-5 rounded-2xl border border-gray-200 hover:border-paper-primary hover:shadow-md transition-all group flex flex-col justify-between"
       >
@@ -92,6 +93,7 @@
       </router-link>
 
       <router-link 
+        v-if="authStore.isDivgp"
         to="/escalas" 
         class="bg-white p-5 rounded-2xl border border-gray-200 hover:border-paper-primary hover:shadow-md transition-all group flex flex-col justify-between"
       >
@@ -117,4 +119,7 @@ import {
   CalendarIcon, 
   ClockIcon 
 } from '@heroicons/vue/24/outline';
+import { useAuthStore } from '../stores/auth';
+
+const authStore = useAuthStore();
 </script>

@@ -2,6 +2,7 @@ from typing import List, Optional, Dict, Any
 from datetime import date, datetime
 import calendar
 import json
+import re
 from sqlalchemy import select, update, delete, and_, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -50,14 +51,16 @@ class GradeProvider:
         "D": 12.0, "D1": 12.0, "D2": 12.0, "D3": 12.0, "D4": 12.0, "D5": 12.0, "D6": 12.0, "D7": 12.0, "D9": 12.0,
         "SD": 12.0, "DIA": 12.0, "DIURNO": 12.0,
         "P12D": 12.0, "12X36": 12.0, "P12": 12.0, "DA12": 12.0, "M7": 12.0,
-        "N": 12.0, "N1": 12.0, "N2": 12.0, "N3": 12.0, "N4": 12.0, "N5": 12.0, "N6": 12.0, "N7": 12.0, "N8": 12.0, "N9": 12.0,
-        "SN": 12.0, "NOITE": 12.0, "NOTURNO": 12.0, "P12N": 12.0, "12H": 12.0,
-        "FE12": 12.0, "FE12D": 12.0, "FE12N": 12.0, "SOB": 12.0, "SOB12": 12.0,
+        # Plantões noturnos que cobrem 22h–05h (+1h de redução ficta da hora noturna: 12h -> 13h)
+        "N": 13.0, "N1": 13.0, "N2": 13.0, "N3": 13.0, "N4": 13.0, "N5": 13.0, "N6": 13.0, "N7": 13.0, "N8": 13.0, "N9": 13.0,
+        "SN": 13.0, "NOITE": 13.0, "NOTURNO": 13.0, "P12N": 13.0, "12H": 12.0,
+        "FE12": 12.0, "FE12D": 12.0, "FE12N": 13.0, "SOB": 12.0, "SOB12": 12.0,
         "M16": 16.0, "PMHD16": 16.0, "16H": 16.0, "FE16": 16.0, "DA16": 16.0,
         "PM18H7": 18.0, "PM18H8": 18.0, "18H": 18.0, "FE18": 18.0, "DA18": 18.0,
         "PM20H7": 20.0, "PM20H8": 20.0, "20H": 20.0, "FE20": 20.0,
-        "PM1": 24.0, "P24": 24.0, "24H": 24.0, "FE24": 24.0, "DN": 24.0,
-        "DN1": 24.0, "DN2": 24.0, "DN3": 24.0, "DN4": 24.0, "DN5": 24.0, "DN6": 24.0, "SOB24": 24.0,
+        # Plantões 24h diurno+noturno (DN* cobrem 22h–05h: 24h -> 25h)
+        "PM1": 24.0, "P24": 24.0, "24H": 24.0, "FE24": 24.0, "DN": 25.0,
+        "DN1": 25.0, "DN2": 25.0, "DN3": 25.0, "DN4": 25.0, "DN5": 25.0, "DN6": 25.0, "SOB24": 24.0,
     }
 
     # Mapeamento de grupos equivalentes de status do fluxo de aprovação
@@ -87,6 +90,67 @@ class GradeProvider:
         return s_atual in equivalentes
 
     @staticmethod
+    def is_feriado_oficial(feriado_tipo: Optional[str], feriado_nome: Optional[str] = None) -> bool:
+        """
+        Retorna True quando o registro da tabela de feriados representa feriado oficial
+        (Nacional, Estadual ou Municipal), excluindo Pontos Facultativos.
+        """
+        tipo_txt = (feriado_tipo or "").strip().lower()
+        nome_txt = (feriado_nome or "").strip().lower()
+        if "facultativo" in tipo_txt or "facultativo" in nome_txt:
+            return False
+        return True
+
+    @staticmethod
+    def is_vinculo_rju(vinculo_nome: Optional[str]) -> bool:
+        """Retorna True quando o vínculo do colaborador é RJU (inclui RJU / Cedido - RJU)."""
+        return "RJU" in (vinculo_nome or "").strip().upper()
+
+    @staticmethod
+    def obter_regime_regra_mensal(carga_horaria_semanal: int, vinculo_nome: Optional[str] = None) -> Optional[str]:
+        """
+        Identifica a regra mensal específica por carga semanal e vínculo:
+        - 'ASSISTENCIAL_24H': 24h/sem -> 4h seg–sáb, descontando domingos e feriados oficiais.
+        - 'RJU_6H_SEG_SEX': RJU 30h ou 36h/sem -> 6h seg–sex, descontando sábados, domingos e feriados oficiais.
+        - 'EBSERH_6H_SEG_SAB': EBSERH/CLT 36h/sem -> 6h seg–sáb, descontando domingos e feriados oficiais.
+        """
+        if carga_horaria_semanal == 24:
+            return "ASSISTENCIAL_24H"
+        if GradeProvider.is_vinculo_rju(vinculo_nome):
+            if carga_horaria_semanal in (30, 36):
+                return "RJU_6H_SEG_SEX"
+        else:
+            if carga_horaria_semanal == 36:
+                return "EBSERH_6H_SEG_SAB"
+        return None
+
+    @staticmethod
+    def calcular_dias_computaveis_24h(ano: int, mes: int, feriados_oficiais_dias: set) -> int:
+        """
+        Calcula a quantidade de dias de segunda a sábado (weekday < 6) no mês,
+        descontando domingos e feriados oficiais (usado em 24h = 4h/dia e EBSERH 36h = 6h/dia).
+        """
+        _, last_day = calendar.monthrange(ano, mes)
+        return sum(
+            1
+            for d_num in range(1, last_day + 1)
+            if date(ano, mes, d_num).weekday() < 6 and d_num not in feriados_oficiais_dias
+        )
+
+    @staticmethod
+    def calcular_dias_seg_sex_sem_feriados(ano: int, mes: int, feriados_oficiais_dias: set) -> int:
+        """
+        Calcula a quantidade de dias de segunda a sexta (weekday < 5) no mês,
+        descontando sábados, domingos e feriados oficiais (usado em RJU 30h/36h = 6h/dia).
+        """
+        _, last_day = calendar.monthrange(ano, mes)
+        return sum(
+            1
+            for d_num in range(1, last_day + 1)
+            if date(ano, mes, d_num).weekday() < 5 and d_num not in feriados_oficiais_dias
+        )
+
+    @staticmethod
     def obter_horas_diarista_colaborador(
         siglas: List[Optional[str]],
         escala_padrao: Optional[str] = None,
@@ -95,8 +159,12 @@ class GradeProvider:
         """
         Determina a carga horária diária de diarista do colaborador com base nos turnos
         alocados na grade (ou escala padrão).
-        Retorna > 0.0 quando o colaborador atua como diarista, ou 0.0 quando é plantonista (12h/24h).
+        Retorna > 0.0 quando o colaborador atua como diarista (5x2), ou 0.0 quando é
+        plantonista (12h/24h) ou profissional assistencial 24h/sem (regra dedicada seg-sáb 4h).
         """
+        if carga_horaria_semanal == 24:
+            return 0.0
+
         contagem_horas: Dict[float, int] = {}
         qtd_diarista = 0
         qtd_plantonista = 0
@@ -166,6 +234,8 @@ class GradeProvider:
             return float(horas_diarista)
 
         contagem_plantao: Dict[float, int] = {}
+        contagem_diarista: Dict[float, int] = {}
+        codigos_auxiliares = {"FD", "FD0", "FD6", "FD8", "FE4", "FE5", "FE6", "FE7", "FE8"}
         for s in siglas:
             if not s:
                 continue
@@ -173,9 +243,14 @@ class GradeProvider:
             if s_up in GradeProvider.TURNOS_PLANTONISTA_MAP:
                 h = GradeProvider.TURNOS_PLANTONISTA_MAP[s_up]
                 contagem_plantao[h] = contagem_plantao.get(h, 0) + 1
+            elif s_up in GradeProvider.TURNOS_DIARISTA_MAP and s_up not in codigos_auxiliares:
+                h = GradeProvider.TURNOS_DIARISTA_MAP[s_up]
+                contagem_diarista[h] = contagem_diarista.get(h, 0) + 1
 
         if contagem_plantao:
             return float(max(contagem_plantao.items(), key=lambda item: item[1])[0])
+        if contagem_diarista:
+            return float(max(contagem_diarista.items(), key=lambda item: item[1])[0])
 
         if escala_padrao:
             esc_up = escala_padrao.strip().upper()
@@ -228,16 +303,32 @@ class GradeProvider:
             return float(horas_diarista) if (horas_diarista > 0 and is_dia_util_semana) else (8.0 if is_dia_util_semana else 0.0)
 
         # Marcação de feriado (FR, FD, FD0, FER, FERIADO):
-        # Para diarista em dia de semana (seg-sex), contabiliza horas_diarista; para plantonista ou fim de semana, 0h.
+        # Feriado sem turno efetivo contabiliza 0h para todos os colaboradores (a CH mensal informada já desconta feriados).
         if sigla_upper in ["FR", "FD", "FD0", "FER", "FERIADO"]:
-            if horas_diarista > 0 and is_dia_util_semana:
-                return float(horas_diarista)
             return 0.0
 
-        # Férias genéricas (FE): contabiliza horas_ferias_dia quando em dia de semana
+        # Férias genéricas (FE): contabiliza horas_ferias_dia (já filtrado por dias computáveis pelo chamador)
         if sigla_upper in ["FE", "FERIAS", "FÉRIAS"]:
-            if is_dia_util_semana and horas_ferias_dia > 0:
+            if horas_ferias_dia > 0:
                 return float(horas_ferias_dia)
+            return 0.0
+
+        # Códigos de Compensação de Horas (CH6, CH12, CH12D, CH12N, CH4, CH8, CH, AC, etc.)
+        # Todos os códigos de compensação entram no cálculo de carga horária da grade.
+        # Turnos noturnos (ex: CH12N) recebem +1h pela hora noturna reduzida (12h -> 13h).
+        m_ch = re.match(r"^CH(\d+(?:\.\d+)?)([DN])?$", sigla_upper)
+        if m_ch:
+            horas_ch = float(m_ch.group(1))
+            sufixo_ch = m_ch.group(2)
+            if sufixo_ch == "N":
+                horas_ch += 1.0
+            return round(horas_ch, 1)
+
+        if sigla_upper in ("CH", "AC"):
+            if horas_abono_dia > 0:
+                return float(horas_abono_dia)
+            if horas_diarista > 0:
+                return float(horas_diarista)
             return 0.0
 
         # Mapeamentos padronizados de turnos de diaristas e plantonistas (inclui FE6, FE8, FE12, FE12D, etc.)
@@ -246,11 +337,10 @@ class GradeProvider:
         if sigla_upper in GradeProvider.TURNOS_PLANTONISTA_MAP:
             return GradeProvider.TURNOS_PLANTONISTA_MAP[sigla_upper]
 
-        # Folgas, Afastamentos e Compensações -> 0h
+        # Folgas e Afastamentos -> 0h
         if (
             sigla_upper in ["F", "FOLGA", "LM", "LP", "A", "FJ", "LIC", "PC1"]
             or sigla_upper.startswith("FOLGA")
-            or sigla_upper.startswith("CH")
         ):
             return 0.0
 
@@ -264,8 +354,10 @@ class GradeProvider:
                 return 24.0 if "24" in (escala.descricao or "") else 0.0
             if fim_min > ini_min:
                 horas_calc = (fim_min - ini_min) / 60.0
-            else:  # cruza meia-noite (ex: 19h às 07h -> 12h)
+            else:  # cruza meia-noite (ex: 19h às 07h -> 12h + 1h noturna se cobrir 22h–05h)
                 horas_calc = (24 * 60 - ini_min + fim_min) / 60.0
+                if ini_min <= 22 * 60 and fim_min >= 5 * 60:
+                    horas_calc += 1.0
             # Tolerância de 15 minutos de ponto (ex: 07:00 às 13:15 -> 6.0h)
             if abs(horas_calc - round(horas_calc)) <= 0.25:
                 return float(round(horas_calc))
@@ -274,18 +366,36 @@ class GradeProvider:
         return 6.0
 
     @staticmethod
-    def calcular_teto_mensal(carga_horaria_semanal: int, total_dias_mes: int, dias_uteis: int, is_diarista: bool) -> float:
+    def calcular_teto_mensal(
+        carga_horaria_semanal: int,
+        total_dias_mes: int,
+        dias_uteis: int,
+        is_diarista: bool,
+        dias_computaveis_24h: Optional[int] = None,
+        vinculo_nome: Optional[str] = None,
+        dias_seg_sex_sem_feriados: Optional[int] = None
+    ) -> float:
         """
-        Calcula a carga horária mensal máxima contratual do colaborador.
+        Calcula a carga horária mensal sugerida/contratual do colaborador pelas regras vigentes:
+        - Assistenciais 24h/sem: 4h/dia de segunda a sábado, descontando domingos e feriados oficiais.
+        - EBSERH/CLT 36h/sem: 6h/dia de segunda a sábado, descontando domingos e feriados oficiais.
+        - RJU 30h/36h/sem: 6h/dia de segunda a sexta, descontando sábados, domingos e feriados oficiais.
+        - Demais diaristas (5x2): dias úteis (seg-sex) x (carga semanal / 5).
+        - Demais plantonistas / geral: proporcional às semanas do mês (CH semanal * dias / 7).
         """
+        regime_regra = GradeProvider.obter_regime_regra_mensal(carga_horaria_semanal, vinculo_nome)
+        if regime_regra == "ASSISTENCIAL_24H" and dias_computaveis_24h is not None:
+            return round(dias_computaveis_24h * 4.0, 1)
+        if regime_regra == "EBSERH_6H_SEG_SAB" and dias_computaveis_24h is not None:
+            return round(dias_computaveis_24h * 6.0, 1)
+        if regime_regra == "RJU_6H_SEG_SEX" and dias_seg_sex_sem_feriados is not None:
+            return round(dias_seg_sex_sem_feriados * 6.0, 1)
         if is_diarista:
             # Diaristas: dias úteis x (carga semanal / 5)
             horas_dia = carga_horaria_semanal / 5.0
             return round(dias_uteis * horas_dia, 1)
         else:
             # Plantonistas / Geral: proporcional às semanas do mês (CH semanal * dias / 7)
-            # ex: 40h/sem em mês de 31 dias -> 177.1h (~14 plantões de 12h = 168h)
-            # ex: 30h/sem em mês de 31 dias -> 132.9h (~11 plantões de 12h = 132h)
             return round((carga_horaria_semanal * total_dias_mes) / 7.0, 1)
 
     @staticmethod
@@ -293,6 +403,7 @@ class GradeProvider:
         stmt = select(Grade).options(
             selectinload(Grade.funcionario).selectinload(Funcionario.cargo),
             selectinload(Grade.funcionario).selectinload(Funcionario.escala),
+            selectinload(Grade.funcionario).selectinload(Funcionario.vinculo),
             selectinload(Grade.uorg).selectinload(Uorg.uorg_pai),
             selectinload(Grade.posto),
             selectinload(Grade.dias).selectinload(GradeDia.escala),
@@ -523,6 +634,21 @@ class GradeProvider:
         result_feriados = await session.execute(stmt_feriados)
         feriados_mes = result_feriados.scalars().all()
         feriados_map = {f.data.day: f.nome for f in feriados_mes}
+        feriados_oficiais_dias = {
+            f.data.day
+            for f in feriados_mes
+            if GradeProvider.is_feriado_oficial(f.tipo, f.nome)
+        }
+        dias_computaveis_24h = GradeProvider.calcular_dias_computaveis_24h(
+            ano=ano,
+            mes=mes,
+            feriados_oficiais_dias=feriados_oficiais_dias
+        )
+        dias_seg_sex_sem_feriados = GradeProvider.calcular_dias_seg_sex_sem_feriados(
+            ano=ano,
+            mes=mes,
+            feriados_oficiais_dias=feriados_oficiais_dias
+        )
 
         # 2. Buscar dados completos dos funcionários
         func_filters = []
@@ -544,6 +670,7 @@ class GradeProvider:
             .options(
                 selectinload(Funcionario.cargo),
                 selectinload(Funcionario.escala),
+                selectinload(Funcionario.vinculo),
                 selectinload(Funcionario.lotacoes).selectinload(FuncionarioLotacao.uorg),
                 selectinload(Funcionario.lotacoes).selectinload(FuncionarioLotacao.posto),
                 selectinload(Funcionario.ferias)
@@ -710,10 +837,11 @@ class GradeProvider:
                         for d_num in range(1, last_day + 1):
                             d_dt = date(ano, mes, d_num)
                             if any(f.data_inicio <= d_dt <= f.data_fim for f in ferias_no_mes):
-                                nova_grade_ferias.dias.append(
-                                    GradeDia(dia=d_num, legenda_sigla="FE", descricao="Férias")
-                                )
-                            elif d_num in feriados_map and d_dt.weekday() < 5:
+                                if d_dt.weekday() != 6:
+                                    nova_grade_ferias.dias.append(
+                                        GradeDia(dia=d_num, legenda_sigla="FE", descricao="Férias")
+                                    )
+                            elif d_num in feriados_oficiais_dias and d_dt.weekday() < 5:
                                 nova_grade_ferias.dias.append(
                                     GradeDia(dia=d_num, legenda_sigla="FR", descricao=f"Feriado: {feriados_map[d_num]}")
                                 )
@@ -727,7 +855,7 @@ class GradeProvider:
                         status_atual = grade_atual.status
 
             # 4.1 Se já existe grade_atual (e não está bloqueada/Publicada) e há férias cadastradas na Fonte Única para este mês,
-            # garante que todos os dias compreendidos no período de férias vigente reflitam automaticamente 'FE' na grade
+            # garante que os dias de férias (exceto domingos) reflitam automaticamente 'FE' na grade
             if ferias_no_mes and grade_atual is not None and grade_atual.status != "Publicada" and not apenas_publicadas:
                 dias_existentes_map = {d.dia: d for d in grade_atual.dias}
                 precisou_sincronizar_fe = False
@@ -735,6 +863,12 @@ class GradeProvider:
                     d_dt = date(ano, mes, d_num)
                     if any(f.data_inicio <= d_dt <= f.data_fim for f in ferias_no_mes):
                         dia_obj = dias_existentes_map.get(d_num)
+                        if d_dt.weekday() == 6:
+                            # Não colocar FE no domingo; remove marcação FE legada se existir
+                            if dia_obj and (dia_obj.legenda_sigla or "").strip().upper() in ("FE", "FERIAS", "FÉRIAS"):
+                                await session.delete(dia_obj)
+                                precisou_sincronizar_fe = True
+                            continue
                         if not dia_obj:
                             novo_fe = GradeDia(grade_id=grade_atual.id, dia=d_num, escala_id=None, legenda_sigla="FE", descricao="Férias")
                             session.add(novo_fe)
@@ -765,29 +899,41 @@ class GradeProvider:
             # Dias da grade atual
             dias_map_atual = {d.dia: d for d in grade_atual.dias} if grade_atual else {}
 
-            # Cálculo de Carga Horária Semanal e Horas Diarista do Colaborador
+            # Cálculo de Carga Horária Semanal, Vínculo e Horas Diarista do Colaborador
             carga_horaria_semanal = getattr(func_obj, "carga_horaria", None) or (func_obj.cargo.carga_horaria if hasattr(func_obj.cargo, 'carga_horaria') else 40)
+            vinculo_nome = func_obj.vinculo.nome if getattr(func_obj, "vinculo", None) else None
+            regime_regra = GradeProvider.obter_regime_regra_mensal(carga_horaria_semanal, vinculo_nome)
+            is_regime_24h = (regime_regra == "ASSISTENCIAL_24H")
             todas_siglas_func = [d.legenda_sigla for d in (grade_atual.dias if grade_atual else []) if d.legenda_sigla]
             for og in outras_grades:
                 todas_siglas_func.extend([od.legenda_sigla for od in og.dias if od.legenda_sigla])
             if ferias_no_mes and "FE" not in todas_siglas_func:
                 todas_siglas_func.append("FE")
 
-            horas_diarista = GradeProvider.obter_horas_diarista_colaborador(
-                siglas=todas_siglas_func,
-                escala_padrao=escala_sigla,
-                carga_horaria_semanal=carga_horaria_semanal
-            )
-            if horas_diarista > 0:
-                is_diarista = True
-            elif any((s or "").strip().upper() in GradeProvider.TURNOS_PLANTONISTA_MAP for s in todas_siglas_func):
+            if regime_regra is not None:
+                horas_diarista = 0.0
                 is_diarista = False
-            elif is_diarista:
-                horas_diarista = round(carga_horaria_semanal / 5.0, 1)
+            else:
+                horas_diarista = GradeProvider.obter_horas_diarista_colaborador(
+                    siglas=todas_siglas_func,
+                    escala_padrao=escala_sigla,
+                    carga_horaria_semanal=carga_horaria_semanal
+                )
+                if horas_diarista > 0:
+                    is_diarista = True
+                elif any((s or "").strip().upper() in GradeProvider.TURNOS_PLANTONISTA_MAP for s in todas_siglas_func):
+                    is_diarista = False
+                elif is_diarista:
+                    horas_diarista = round(carga_horaria_semanal / 5.0, 1)
 
-            horas_ferias_padrao = round(carga_horaria_semanal / 5.0, 1) if carga_horaria_semanal == 24 else (
-                horas_diarista if horas_diarista > 0 else round(carga_horaria_semanal / 5.0, 1)
-            )
+            if regime_regra == "ASSISTENCIAL_24H":
+                horas_ferias_padrao = 4.0
+            elif regime_regra in ("EBSERH_6H_SEG_SAB", "RJU_6H_SEG_SEX"):
+                horas_ferias_padrao = 6.0
+            else:
+                horas_ferias_padrao = (
+                    horas_diarista if horas_diarista > 0 else round(carga_horaria_semanal / 5.0, 1)
+                )
             horas_abono_padrao = GradeProvider.obter_horas_abono_colaborador(
                 siglas=todas_siglas_func,
                 escala_padrao=escala_sigla,
@@ -843,11 +989,22 @@ class GradeProvider:
             dias_list = []
             for dia_num in range(1, last_day + 1):
                 dia_date = date(ano, mes, dia_num)
-                is_ferias = any(f.data_inicio <= dia_date <= f.data_fim for f in ferias_no_mes)
+                is_domingo = (dia_date.weekday() == 6)
+                is_ferias_periodo = any(f.data_inicio <= dia_date <= f.data_fim for f in ferias_no_mes)
+                # Não colocar FE no domingo durante período de férias
+                is_ferias = is_ferias_periodo and (not is_domingo)
                 feriado_nome = feriados_map.get(dia_num)
                 is_feriado = (feriado_nome is not None)
+                is_feriado_oficial_dia = (dia_num in feriados_oficiais_dias)
                 is_dia_util_semana = (dia_date.weekday() < 5)
-                horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
+                if regime_regra == "ASSISTENCIAL_24H":
+                    horas_ferias_dia = 4.0 if (dia_date.weekday() < 6 and not is_feriado_oficial_dia) else 0.0
+                elif regime_regra == "EBSERH_6H_SEG_SAB":
+                    horas_ferias_dia = 6.0 if (dia_date.weekday() < 6 and not is_feriado_oficial_dia) else 0.0
+                elif regime_regra == "RJU_6H_SEG_SEX":
+                    horas_ferias_dia = 6.0 if (dia_date.weekday() < 5 and not is_feriado_oficial_dia) else 0.0
+                else:
+                    horas_ferias_dia = horas_ferias_padrao if is_dia_util_semana else 0.0
 
                 outras_lista_dia = dias_map_outras_list.get(dia_num, [])
                 outra_info = dias_map_outras.get(dia_num)
@@ -859,6 +1016,11 @@ class GradeProvider:
                     sigla = "FE"
                     escala_id = None
                     descricao = "Férias"
+                elif is_ferias_periodo and is_domingo:
+                    # Domingo durante período de férias: não exibir 'FE' nem turnos
+                    sigla = None
+                    escala_id = None
+                    descricao = None
                 elif dia_item:
                     raw_sigla = dia_item.legenda_sigla
                     if raw_sigla and (raw_sigla.strip().upper() == "AB" or raw_sigla.strip().upper().startswith("AB")):
@@ -871,8 +1033,8 @@ class GradeProvider:
                     sigla = None
                     escala_id = None
                     descricao = None
-                elif is_diarista and horas_diarista > 0 and is_feriado and dia_date.weekday() < 5 and (grade_atual is not None or len(outras_grades) > 0 or len(ferias_no_mes) > 0):
-                    # Para colaborador diarista, feriado em dia útil (seg-sex) contabiliza como dia de feriado (FR)
+                elif is_diarista and horas_diarista > 0 and is_feriado_oficial_dia and dia_date.weekday() < 5 and (grade_atual is not None or len(outras_grades) > 0 or len(ferias_no_mes) > 0):
+                    # Para colaborador diarista, apenas feriado oficial em dia útil (seg-sex) exibe marcação automática de FR (ignora Ponto Facultativo)
                     sigla = "FR"
                     escala_id = None
                     descricao = f"Feriado: {feriado_nome}"
@@ -892,16 +1054,10 @@ class GradeProvider:
 
                 is_outra_unidade = (sigla is None and len(outras_lista_dia) > 0)
 
-                horas_diarista_dia = (
-                    horas_ferias_padrao
-                    if (sigla and sigla.strip().upper() in ("FR", "FD", "FD0", "FER", "FERIADO") and carga_horaria_semanal == 24 and len(ferias_no_mes) > 0)
-                    else horas_diarista
-                )
-
                 horas = GradeProvider.calcular_horas_turno(
                     sigla,
                     dia_item.escala if dia_item else None,
-                    horas_diarista=horas_diarista_dia,
+                    horas_diarista=horas_diarista,
                     horas_ferias_dia=horas_ferias_dia,
                     is_dia_util_semana=is_dia_util_semana,
                     horas_abono_dia=horas_abono_padrao
@@ -921,37 +1077,41 @@ class GradeProvider:
                     })
 
                 horas_outras_dia = 0.0
-                for o_entry in outras_lista_dia:
-                    o_sig = o_entry["sigla"]
-                    h_o = GradeProvider.calcular_horas_turno(
-                        o_sig,
-                        o_entry.get("escala"),
-                        horas_diarista=horas_diarista,
-                        horas_ferias_dia=horas_ferias_dia,
-                        is_dia_util_semana=is_dia_util_semana,
-                        horas_abono_dia=horas_abono_padrao
-                    )
-                    horas_outras_dia += h_o
-                    item_outra = {
-                        "sigla": o_sig,
-                        "uorg_id": o_entry["uorg_id"],
-                        "posto_id": o_entry["posto_id"],
-                        "unidade_nome": o_entry["unidade_nome"],
-                        "posto_nome": o_entry["posto_nome"],
-                        "horas": h_o,
-                        "descricao": o_entry.get("descricao"),
-                        "is_atual": False
-                    }
-                    outras_alocacoes_payload.append(item_outra)
-                    todas_alocacoes_dia.append({
-                        "sigla": o_sig,
-                        "uorg_id": o_entry["uorg_id"],
-                        "posto_id": o_entry["posto_id"],
-                        "local_nome": o_entry["unidade_nome"],
-                        "posto_nome": o_entry["posto_nome"],
-                        "horas": h_o,
-                        "is_atual": False
-                    })
+                if not is_ferias_periodo:
+                    for o_entry in outras_lista_dia:
+                        o_sig = o_entry["sigla"]
+                        # Não somar férias duplicadas de outro posto quando já contabilizadas ou em dia de férias
+                        if o_sig and o_sig.strip().upper() in ("FE", "FERIAS", "FÉRIAS"):
+                            continue
+                        h_o = GradeProvider.calcular_horas_turno(
+                            o_sig,
+                            o_entry.get("escala"),
+                            horas_diarista=horas_diarista,
+                            horas_ferias_dia=horas_ferias_dia,
+                            is_dia_util_semana=is_dia_util_semana,
+                            horas_abono_dia=horas_abono_padrao
+                        )
+                        horas_outras_dia += h_o
+                        item_outra = {
+                            "sigla": o_sig,
+                            "uorg_id": o_entry["uorg_id"],
+                            "posto_id": o_entry["posto_id"],
+                            "unidade_nome": o_entry["unidade_nome"],
+                            "posto_nome": o_entry["posto_nome"],
+                            "horas": h_o,
+                            "descricao": o_entry.get("descricao"),
+                            "is_atual": False
+                        }
+                        outras_alocacoes_payload.append(item_outra)
+                        todas_alocacoes_dia.append({
+                            "sigla": o_sig,
+                            "uorg_id": o_entry["uorg_id"],
+                            "posto_id": o_entry["posto_id"],
+                            "local_nome": o_entry["unidade_nome"],
+                            "posto_nome": o_entry["posto_nome"],
+                            "horas": h_o,
+                            "is_atual": False
+                        })
 
                 if len(todas_alocacoes_dia) > 1:
                     resumo_locais = " + ".join(f"{al['sigla']} em {al['local_nome']}" for al in todas_alocacoes_dia)
@@ -989,25 +1149,37 @@ class GradeProvider:
                     or d_item.get("horas_outras", 0) > 0
                 )
             )
-            carga_horaria_mensal_teto = GradeProvider.calcular_teto_mensal(
+            carga_horaria_sugerida = GradeProvider.calcular_teto_mensal(
                 carga_horaria_semanal=carga_horaria_semanal,
                 total_dias_mes=last_day,
                 dias_uteis=dias_uteis_no_mes,
-                is_diarista=is_diarista
+                is_diarista=is_diarista,
+                dias_computaveis_24h=dias_computaveis_24h,
+                vinculo_nome=vinculo_nome,
+                dias_seg_sex_sem_feriados=dias_seg_sex_sem_feriados
             )
+            carga_informada_grade = (
+                round(float(grade_atual.carga_horaria_informada), 1)
+                if (grade_atual and grade_atual.carga_horaria_informada is not None and grade_atual.carga_horaria_informada > 0)
+                else None
+            )
+            carga_horaria_mensal_teto = carga_informada_grade if carga_informada_grade is not None else 0.0
 
             total_horas_unidade = sum(d["horas"] for d in dias_list)
             total_horas_outras = sum(d.get("horas_outras", 0.0) for d in dias_list)
             total_horas_escaladas = round(total_horas_unidade + total_horas_outras, 1)
-            ultrapassou_ch = (total_horas_escaladas > carga_horaria_mensal_teto)
-            horas_excedentes = max(0.0, round(total_horas_escaladas - carga_horaria_mensal_teto, 1))
-            saldo_ch = round(carga_horaria_mensal_teto - total_horas_escaladas, 1)
 
-            # Verificar inconsistências de carga horária (planejada vs contratual):
-            # - Para diarista: exige 100% da carga contratual (tolerância 0.5h)
-            # - Para plantonista: exige não ultrapassar o teto e não ficar abaixo de 1 plantão (12h) sem justificativa
-            tolerancia_deficit = 1.0 if is_diarista else 12.0
-            incompleta_ch = (saldo_ch > tolerancia_deficit)
+            # Comparação exclusivamente entre Carga Horária Calculada (soma dos dias) e Carga Horária Informada
+            if carga_informada_grade is not None:
+                ultrapassou_ch = (total_horas_escaladas > carga_informada_grade)
+                horas_excedentes = max(0.0, round(total_horas_escaladas - carga_informada_grade, 1))
+                saldo_ch = round(carga_informada_grade - total_horas_escaladas, 1)
+                incompleta_ch = (saldo_ch > 0)
+            else:
+                ultrapassou_ch = False
+                horas_excedentes = 0.0
+                saldo_ch = 0.0
+                incompleta_ch = False
             tem_justificativa = bool(grade_atual and grade_atual.observacao and len(grade_atual.observacao.strip()) >= 3)
             tem_inconsistencia = bool(grade_atual is not None and (ultrapassou_ch or incompleta_ch))
             if ultrapassou_ch:
@@ -1036,21 +1208,25 @@ class GradeProvider:
                 )
             )
 
-            regime_str = f"Diarista ({horas_diarista:.1f}h/dia, {dias_uteis_no_mes} dias úteis)" if is_diarista else f"Plantonista ({carga_horaria_semanal}h/sem)"
-            if ultrapassou_ch:
-                detalhamento_carga_horaria = (
-                    f"Carga planejada: {total_horas_escaladas:.1f}h | Contratual: {carga_horaria_mensal_teto:.1f}h ({regime_str}) "
-                    f"• Excedente de +{horas_excedentes:.1f}h"
-                )
-            elif incompleta_ch:
-                just_status = f"Justificado ({grade_atual.observacao.strip()})" if (tem_justificativa and grade_atual and grade_atual.observacao) else "Sem justificativa registrada"
-                detalhamento_carga_horaria = (
-                    f"Carga planejada: {total_horas_escaladas:.1f}h | Contratual: {carga_horaria_mensal_teto:.1f}h ({regime_str}) "
-                    f"• Déficit de -{saldo_ch:.1f}h • {just_status}"
-                )
+            if carga_informada_grade is not None:
+                if ultrapassou_ch:
+                    detalhamento_carga_horaria = (
+                        f"Carga calculada: {total_horas_escaladas:.1f}h | Informada: {carga_informada_grade:.1f}h "
+                        f"• Excedente de +{horas_excedentes:.1f}h"
+                    )
+                elif incompleta_ch:
+                    just_status = f"Justificado ({grade_atual.observacao.strip()})" if (tem_justificativa and grade_atual and grade_atual.observacao) else "Sem justificativa registrada"
+                    detalhamento_carga_horaria = (
+                        f"Carga calculada: {total_horas_escaladas:.1f}h | Informada: {carga_informada_grade:.1f}h "
+                        f"• Déficit de -{saldo_ch:.1f}h • {just_status}"
+                    )
+                else:
+                    detalhamento_carga_horaria = (
+                        f"Carga calculada: {total_horas_escaladas:.1f}h | Informada: {carga_informada_grade:.1f}h • Compatível"
+                    )
             else:
                 detalhamento_carga_horaria = (
-                    f"Carga planejada: {total_horas_escaladas:.1f}h | Contratual: {carga_horaria_mensal_teto:.1f}h ({regime_str}) • Compatível"
+                    f"Carga calculada: {total_horas_escaladas:.1f}h | Carga horária informada não preenchida"
                 )
 
             alertas_inconsistencias: List[Dict[str, Any]] = []
@@ -1120,6 +1296,9 @@ class GradeProvider:
                 "posto_nome": posto_nome,
                 "carga_horaria_total": carga_horaria_semanal,
                 "carga_horaria_semanal": carga_horaria_semanal,
+                "vinculo": vinculo_nome,
+                "carga_horaria_sugerida": carga_horaria_sugerida,
+                "carga_horaria_informada": grade_atual.carga_horaria_informada if grade_atual else None,
                 "carga_horaria_mensal_teto": carga_horaria_mensal_teto,
                 "total_horas_escaladas": total_horas_escaladas,
                 "total_horas_unidade": total_horas_unidade,
@@ -1212,27 +1391,48 @@ class GradeProvider:
     @staticmethod
     async def enviar_lote_superior(
         session: AsyncSession,
-        unidade_id: int,
+        unidade_id: Optional[int],
         mes: int,
         ano: int,
         login: str,
-        justificativa_lote: Optional[str] = None
+        justificativa_lote: Optional[str] = None,
+        funcionario_ids: Optional[List[int]] = None,
+        posto_ids: Optional[List[int]] = None,
+        grade_ids: Optional[List[int]] = None
     ) -> int:
         """
-        Encaminha em lote todas as grades de uma UORG para a chefia superior imediata.
+        Encaminha em lote todas as grades filtradas (por grade_ids, unidade, posto ou colaboradores)
+        para a chefia superior imediata (Aguardando revisão).
         Registra data/hora do envio, quem enviou e histórico de movimentação para cada escala do lote.
         """
-        # Materializa eventuais colaboradores de férias sem grade antes do envio em lote
-        await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
-        agora = datetime.now()
-        stmt = select(Grade).where(
-            and_(
-                Grade.uorg_id == unidade_id,
-                Grade.mes == mes,
-                Grade.ano == ano,
-                Grade.status != "Publicada"
+        if grade_ids is None and unidade_id is not None:
+            # Materializa eventuais colaboradores de férias sem grade antes do envio em lote
+            await GradeProvider.get_matrix_data(
+                session, unidade_id, mes, ano,
+                posto_id=posto_ids[0] if (posto_ids and len(posto_ids) == 1) else None
             )
-        )
+        agora = datetime.now()
+        condicoes = [
+            Grade.mes == mes,
+            Grade.ano == ano,
+            Grade.status.notin_(["Publicada", "Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada"])
+        ]
+        if grade_ids is not None:
+            if not grade_ids:
+                return 0
+            condicoes.append(Grade.id.in_(grade_ids))
+        else:
+            if unidade_id is not None:
+                condicoes.append(Grade.uorg_id == unidade_id)
+            if funcionario_ids is not None:
+                if not funcionario_ids:
+                    return 0
+                condicoes.append(Grade.funcionario_id.in_(funcionario_ids))
+            if posto_ids is not None:
+                if not posto_ids:
+                    return 0
+                condicoes.append(Grade.posto_id.in_(posto_ids))
+        stmt = select(Grade).where(and_(*condicoes))
         res = await session.execute(stmt)
         grades_lote = res.scalars().all()
         for g in grades_lote:
@@ -1318,26 +1518,39 @@ class GradeProvider:
     @staticmethod
     async def enviar_lote_divgp(
         session: AsyncSession,
-        unidade_id: int,
+        unidade_id: Optional[int],
         mes: int,
         ano: int,
         login: str,
-        justificativa_lote: Optional[str] = None
+        justificativa_lote: Optional[str] = None,
+        funcionario_ids: Optional[List[int]] = None,
+        grade_ids: Optional[List[int]] = None
     ) -> int:
         """
-        Encaminha em lote todas as escalas de uma UORG para a DIVGP ('Aguardando_DIVGP' — Aguardando DIVGP).
+        Encaminha em lote as escalas filtradas (por grade_ids, unidade ou colaboradores)
+        para a DIVGP ('Aguardando_DIVGP' — Aguardando DIVGP).
         Registra quem revisou/encaminhou, data e hora e histórico de movimentações.
         """
-        await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
+        if grade_ids is None and unidade_id is not None:
+            await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
         agora = datetime.now()
-        stmt = select(Grade).where(
-            and_(
-                Grade.uorg_id == unidade_id,
-                Grade.mes == mes,
-                Grade.ano == ano,
-                Grade.status != "Publicada"
-            )
-        )
+        condicoes = [
+            Grade.mes == mes,
+            Grade.ano == ano,
+            Grade.status.notin_(["Publicada", "Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada"])
+        ]
+        if grade_ids is not None:
+            if not grade_ids:
+                return 0
+            condicoes.append(Grade.id.in_(grade_ids))
+        else:
+            if unidade_id is not None:
+                condicoes.append(Grade.uorg_id == unidade_id)
+            if funcionario_ids is not None:
+                if not funcionario_ids:
+                    return 0
+                condicoes.append(Grade.funcionario_id.in_(funcionario_ids))
+        stmt = select(Grade).where(and_(*condicoes))
         res = await session.execute(stmt)
         grades_lote = res.scalars().all()
         for g in grades_lote:
@@ -1681,7 +1894,7 @@ class GradeProvider:
                 status_novo="Em_Analise_DIVGP",
                 acao="REABERTURA_UNIDADE_CORRECAO",
                 usuario=login,
-                justificativa=motivo or "Unidade reaberta pela DIVGP para correção e posterior republicação (versão anterior preservada no histórico)",
+                justificativa=motivo or "Unidade reaberta pela DIVGP para correção",
                 data_hora=agora
             )
         await session.commit()
@@ -1690,15 +1903,13 @@ class GradeProvider:
     @staticmethod
     async def publish_grade(session: AsyncSession, id: int, login: str, motivo_republicacao: Optional[str] = None) -> Optional[Grade]:
         """
-        Publica (ou republica após correção) uma grade individual, gerando snapshot de versão da unidade
-        e preservando a versão anterior no histórico.
+        Publica uma grade individual e registra no histórico de movimentações quem publicou e quando.
         """
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             return None
         agora = datetime.now()
         status_ant = grade.status
-        ja_teve_versao = bool(grade.versao_publicada and grade.versao_publicada > 0)
         grade.status = "Publicada"
         grade.login = login
         grade.publicado_por = login
@@ -1708,24 +1919,14 @@ class GradeProvider:
             grade.data_aprovacao = agora
         await session.flush()
 
-        versao_obj = await GradeProvider._criar_snapshot_versao_unidade(
-            session=session,
-            unidade_id=grade.uorg_id,
-            mes=grade.mes,
-            ano=grade.ano,
-            login=login,
-            motivo_republicacao=motivo_republicacao or ("Republicação após correção" if ja_teve_versao else "Publicação individual na unidade"),
-            data_hora=agora
-        )
-        acao_mov = "REPUBLICACAO" if versao_obj.is_republicacao else "PUBLICACAO"
         await GradeProvider.registrar_movimentacao(
             session=session,
             grade=grade,
             status_anterior=status_ant,
             status_novo="Publicada",
-            acao=acao_mov,
+            acao="PUBLICACAO",
             usuario=login,
-            justificativa=f"Escala publicada (Versão v{versao_obj.versao} da unidade){': ' + motivo_republicacao if motivo_republicacao else ''}",
+            justificativa=f"Escala publicada por {login}{': ' + motivo_republicacao if motivo_republicacao else ''}",
             data_hora=agora
         )
         await session.commit()
@@ -1734,27 +1935,50 @@ class GradeProvider:
     @staticmethod
     async def publish_all_in_unit(
         session: AsyncSession,
-        unidade_id: int,
+        unidade_id: Optional[int],
         mes: int,
         ano: int,
         login: str,
-        justificativa_lote: Optional[str] = None
+        justificativa_lote: Optional[str] = None,
+        grade_ids: Optional[List[int]] = None
     ) -> Dict[str, Any]:
         """
-        Publica (ou republica após correção) uma unidade individualmente para consulta,
-        sem necessidade de aguardar a conclusão de outras unidades, preservando a versão anterior
-        em unidade_publicacao_versoes.
+        Publica em lote as escalas filtradas (ou de uma unidade inteira) para consulta,
+        registrando em log/movimentações quem realizou a publicação e quando (sem controle de versão).
         """
-        # Materializa eventuais colaboradores de férias sem grade antes da publicação em lote
-        await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
+        if grade_ids is None and unidade_id is not None:
+            # Materializa eventuais colaboradores de férias sem grade antes da publicação em lote
+            await GradeProvider.get_matrix_data(session, unidade_id, mes, ano)
         agora = datetime.now()
-        stmt = select(Grade).where(
-            and_(
-                Grade.uorg_id == unidade_id,
-                Grade.mes == mes,
-                Grade.ano == ano
-            )
-        )
+
+        if unidade_id is not None:
+            stmt_uorg = select(Uorg).where(Uorg.id == unidade_id)
+            uorg_obj = (await session.execute(stmt_uorg)).scalars().first()
+            uorg_nome = uorg_obj.nome if uorg_obj else f"Unidade #{unidade_id}"
+        else:
+            uorg_nome = "Unidades Filtradas"
+
+        condicoes = [
+            Grade.mes == mes,
+            Grade.ano == ano
+        ]
+        if grade_ids is not None:
+            if not grade_ids:
+                return {
+                    "total": 0,
+                    "versao": 0,
+                    "versao_id": None,
+                    "is_republicacao": False,
+                    "uorg_id": unidade_id,
+                    "uorg_nome": uorg_nome,
+                    "publicado_por": login,
+                    "data_publicacao": agora.isoformat()
+                }
+            condicoes.append(Grade.id.in_(grade_ids))
+        elif unidade_id is not None:
+            condicoes.append(Grade.uorg_id == unidade_id)
+
+        stmt = select(Grade).where(and_(*condicoes))
         res = await session.execute(stmt)
         grades_lote = res.scalars().all()
         for g in grades_lote:
@@ -1768,23 +1992,7 @@ class GradeProvider:
                 g.data_aprovacao = agora
         await session.flush()
 
-        versao_obj = await GradeProvider._criar_snapshot_versao_unidade(
-            session=session,
-            unidade_id=unidade_id,
-            mes=mes,
-            ano=ano,
-            login=login,
-            motivo_republicacao=justificativa_lote,
-            data_hora=agora
-        )
-
-        acao_mov = "REPUBLICACAO_UNIDADE" if versao_obj.is_republicacao else "PUBLICACAO_UNIDADE"
-        texto_padrao = (
-            f"Republicação da unidade (Versão v{versao_obj.versao}) após correção — versão anterior v{versao_obj.versao - 1} preservada no histórico"
-            if versao_obj.is_republicacao
-            else f"Publicação independente da unidade (Versão v{versao_obj.versao})"
-        )
-        justif_final = f"{texto_padrao}{': ' + justificativa_lote if justificativa_lote else ''}"
+        justif_final = f"Publicação da unidade por {login}{': ' + justificativa_lote if justificativa_lote else ''}"
 
         for g in grades_lote:
             status_ant = getattr(g, "_status_ant_temp", "Aprovada")
@@ -1793,7 +2001,7 @@ class GradeProvider:
                 grade=g,
                 status_anterior=status_ant,
                 status_novo="Publicada",
-                acao=acao_mov,
+                acao="PUBLICACAO_UNIDADE",
                 usuario=login,
                 justificativa=justif_final,
                 data_hora=agora
@@ -1801,11 +2009,11 @@ class GradeProvider:
         await session.commit()
         return {
             "total": len(grades_lote),
-            "versao": versao_obj.versao,
-            "versao_id": versao_obj.id,
-            "is_republicacao": bool(versao_obj.is_republicacao),
+            "versao": 0,
+            "versao_id": None,
+            "is_republicacao": False,
             "uorg_id": unidade_id,
-            "uorg_nome": versao_obj.uorg_nome,
+            "uorg_nome": uorg_nome,
             "publicado_por": login,
             "data_publicacao": agora.isoformat()
         }
@@ -1843,12 +2051,15 @@ class GradeProvider:
 
         uorgs_com_pub = set()
         postos_com_pub = set()
+        posto_uorgs_pub_map: Dict[int, set] = {}
         competencias_map: Dict[tuple, int] = {}
         for u_id, p_id, m_val, a_val, qtd in res_pub:
             if u_id:
                 uorgs_com_pub.add(u_id)
             if p_id:
                 postos_com_pub.add(p_id)
+                if u_id:
+                    posto_uorgs_pub_map.setdefault(p_id, set()).add(u_id)
             chave = (int(m_val), int(a_val))
             competencias_map[chave] = competencias_map.get(chave, 0) + int(qtd)
 
@@ -1865,18 +2076,21 @@ class GradeProvider:
                     "sigla": getattr(u, "sigla", None),
                     "uorg_pai_id": u.uorg_pai_id,
                     "uorg_pai_nome": u.uorg_pai.nome if u.uorg_pai else "HC-UFPE",
-                    "possui_publicadas": (u.id in uorgs_com_pub)
+                    "possui_publicadas": True
                 }
                 for u in uorgs
+                if u.id in uorgs_com_pub
             ],
             "postos": [
                 {
                     "id": p.id,
                     "nome": p.nome,
-                    "uorg_id": p.uorg_id or p.unidade_id,
-                    "possui_publicadas": (p.id in postos_com_pub)
+                    "uorg_id": next(iter(posto_uorgs_pub_map.get(p.id, set())), None) or p.uorg_id or p.unidade_id,
+                    "uorg_ids": sorted(list(posto_uorgs_pub_map.get(p.id, set()))),
+                    "possui_publicadas": True
                 }
                 for p in postos
+                if p.id in postos_com_pub
             ],
             "cargos": [
                 {"id": c.id, "nome": c.nome}
@@ -1897,7 +2111,7 @@ class GradeProvider:
                 {
                     "id": l.id,
                     "sigla": l.sigla,
-                    "nome": l.nome,
+                    "nome": getattr(l, "nome", None) or l.descricao,
                     "descricao": l.descricao
                 }
                 for l in legendas
@@ -1957,38 +2171,6 @@ class GradeProvider:
             r["uorg_pai_nome"] = info_u.get("uorg_pai_nome", "HC-UFPE")
             # Ocultar turnos de outras unidades caso a outra grade não esteja publicada (apenas_publicadas=True já filtra em get_matrix_data)
 
-        # Buscar versões publicadas da unidade selecionada (ou geral do mês/ano)
-        versoes_query = select(UnidadePublicacaoVersao).where(
-            and_(
-                UnidadePublicacaoVersao.mes == mes,
-                UnidadePublicacaoVersao.ano == ano
-            )
-        )
-        if unidade_id:
-            versoes_query = versoes_query.where(UnidadePublicacaoVersao.uorg_id == unidade_id)
-        versoes_query = versoes_query.order_by(
-            UnidadePublicacaoVersao.data_publicacao.desc(),
-            UnidadePublicacaoVersao.versao.desc()
-        )
-        versoes_objs = (await session.execute(versoes_query)).scalars().all()
-        versoes_resumo = [
-            {
-                "id": v.id,
-                "uorg_id": v.uorg_id,
-                "uorg_nome": v.uorg_nome,
-                "uorg_pai_nome": v.uorg_pai_nome,
-                "mes": v.mes,
-                "ano": v.ano,
-                "versao": v.versao,
-                "is_republicacao": bool(v.is_republicacao),
-                "total_escalas_publicadas": v.total_escalas_publicadas,
-                "publicado_por": v.publicado_por,
-                "data_publicacao": v.data_publicacao.isoformat() if v.data_publicacao else None,
-                "motivo_republicacao": v.motivo_republicacao
-            }
-            for v in versoes_objs
-        ]
-
         return {
             "mes": mes,
             "ano": ano,
@@ -1996,7 +2178,7 @@ class GradeProvider:
             "posto_id": posto_id,
             "total_publicadas": len(publicadas_rows),
             "escalas": publicadas_rows,
-            "versoes_publicadas": versoes_resumo
+            "versoes_publicadas": []
         }
 
     @staticmethod
@@ -2075,59 +2257,14 @@ class GradeProvider:
             "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
         ]
 
-        stmt_ver = select(UnidadePublicacaoVersao)
-        if unidade_id:
-            stmt_ver = stmt_ver.where(UnidadePublicacaoVersao.uorg_id == unidade_id)
-        if mes:
-            stmt_ver = stmt_ver.where(UnidadePublicacaoVersao.mes == mes)
-        if ano:
-            stmt_ver = stmt_ver.where(UnidadePublicacaoVersao.ano == ano)
-        stmt_ver = stmt_ver.order_by(
-            UnidadePublicacaoVersao.ano.desc(),
-            UnidadePublicacaoVersao.mes.desc(),
-            UnidadePublicacaoVersao.uorg_nome.asc(),
-            UnidadePublicacaoVersao.versao.desc()
-        )
-        versoes_db = (await session.execute(stmt_ver)).scalars().all()
-
-        chaves_cobertas = set()
         itens_historico: List[Dict[str, Any]] = []
 
-        for v in versoes_db:
-            if search_unidade and search_unidade.strip():
-                if search_unidade.strip().lower() not in (v.uorg_nome or "").lower():
-                    continue
-            chaves_cobertas.add((v.uorg_id, v.mes, v.ano))
-            m_nome = meses_nomes[v.mes - 1] if 1 <= v.mes <= 12 else str(v.mes)
-            status_pub = "Republicada" if (v.is_republicacao or (v.versao and v.versao > 1)) else "Publicada"
-            itens_historico.append({
-                "id": f"ver-{v.id}",
-                "versao_id": v.id,
-                "unidade_id": v.uorg_id,
-                "unidade": v.uorg_nome,
-                "uorg_pai_nome": v.uorg_pai_nome or "HC-UFPE",
-                "mes": v.mes,
-                "ano": v.ano,
-                "competencia": f"{m_nome}/{v.ano}",
-                "versao": v.versao or 1,
-                "publicacao": status_pub,
-                "is_republicacao": bool(v.is_republicacao or (v.versao and v.versao > 1)),
-                "total_escalas_publicadas": v.total_escalas_publicadas,
-                "total_colaboradores_unidade": v.total_colaboradores_unidade,
-                "publicado_por": v.publicado_por,
-                "data_publicacao": v.data_publicacao.isoformat() if v.data_publicacao else None,
-                "motivo_republicacao": v.motivo_republicacao,
-                "possui_snapshot": True
-            })
-
-        # Complementar com agrupamentos de grades publicadas em meses que não tinham registro em UnidadePublicacaoVersao
         stmt_g = (
             select(
                 Grade.uorg_id,
                 Uorg.nome,
                 Grade.mes,
                 Grade.ano,
-                func.max(Grade.versao_publicada),
                 func.count(Grade.id),
                 func.max(Grade.publicado_por),
                 func.max(Grade.login),
@@ -2146,16 +2283,12 @@ class GradeProvider:
             stmt_g = stmt_g.where(Grade.ano == ano)
 
         for row in (await session.execute(stmt_g)).all():
-            u_id, u_nome, m_val, a_val, max_ver, qtd_grades, pub_por, login_fallback, dt_pub, dt_alt = row
-            if (u_id, m_val, a_val) in chaves_cobertas:
-                continue
+            u_id, u_nome, m_val, a_val, qtd_grades, pub_por, login_fallback, dt_pub, dt_alt = row
             nome_resolvido = u_nome or f"Unidade #{u_id}"
             if search_unidade and search_unidade.strip():
                 if search_unidade.strip().lower() not in nome_resolvido.lower():
                     continue
-            ver_num = int(max_ver) if (max_ver and int(max_ver) > 0) else 1
             m_nome = meses_nomes[m_val - 1] if 1 <= m_val <= 12 else str(m_val)
-            status_pub = "Republicada" if ver_num > 1 else "Publicada"
             dt_final = dt_pub or dt_alt
             itens_historico.append({
                 "id": f"grp-{u_id}-{m_val}-{a_val}",
@@ -2166,9 +2299,9 @@ class GradeProvider:
                 "mes": m_val,
                 "ano": a_val,
                 "competencia": f"{m_nome}/{a_val}",
-                "versao": ver_num,
-                "publicacao": status_pub,
-                "is_republicacao": ver_num > 1,
+                "versao": 0,
+                "publicacao": "Publicada",
+                "is_republicacao": False,
                 "total_escalas_publicadas": int(qtd_grades or 0),
                 "total_colaboradores_unidade": int(qtd_grades or 0),
                 "publicado_por": pub_por or login_fallback or "DIVGP",
@@ -2178,7 +2311,7 @@ class GradeProvider:
             })
 
         itens_historico.sort(
-            key=lambda x: (-int(x["ano"]), -int(x["mes"]), (x["unidade"] or "").lower(), -int(x["versao"]))
+            key=lambda x: (-int(x["ano"]), -int(x["mes"]), (x["unidade"] or "").lower())
         )
         return itens_historico
 
@@ -2561,14 +2694,15 @@ class GradeProvider:
                 for dia_num in range(1, target_last_day + 1):
                     dia_date = date(target_ano, target_mes, dia_num)
 
-                    # Se o colaborador estiver de férias nesse dia no mês destino, insere 'FE' e bloqueia cópia de escala de trabalho
+                    # Se o colaborador estiver de férias nesse dia no mês destino, bloqueia cópia de escala de trabalho e insere 'FE' (exceto domingos)
                     if any(ff.data_inicio <= dia_date <= ff.data_fim for ff in func_ferias_list):
-                        dias_para_inserir.append({
-                            "dia": dia_num,
-                            "escala_id": None,
-                            "legenda_sigla": "FE",
-                            "descricao": "Férias"
-                        })
+                        if dia_date.weekday() != 6:
+                            dias_para_inserir.append({
+                                "dia": dia_num,
+                                "escala_id": None,
+                                "legenda_sigla": "FE",
+                                "descricao": "Férias"
+                            })
                         continue
 
                     # Se o dia no mês destino for feriado, NÃO copia escala de trabalho para ele
@@ -2645,14 +2779,15 @@ class GradeProvider:
             for dia_num in range(1, target_last_day + 1):
                 dia_date = date(target_ano, target_mes, dia_num)
 
-                # Se o colaborador estiver de férias nesse dia no mês destino, insere 'FE' e bloqueia cópia de escala de trabalho
+                # Se o colaborador estiver de férias nesse dia no mês destino, bloqueia cópia de escala de trabalho e insere 'FE' (exceto domingos)
                 if any(ff.data_inicio <= dia_date <= ff.data_fim for ff in func_ferias_list):
-                    dias_para_inserir.append({
-                        "dia": dia_num,
-                        "escala_id": None,
-                        "legenda_sigla": "FE",
-                        "descricao": "Férias"
-                    })
+                    if dia_date.weekday() != 6:
+                        dias_para_inserir.append({
+                            "dia": dia_num,
+                            "escala_id": None,
+                            "legenda_sigla": "FE",
+                            "descricao": "Férias"
+                        })
                     continue
 
                 # Se o dia no mês destino for feriado, NÃO copia
