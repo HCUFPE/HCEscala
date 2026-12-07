@@ -33,7 +33,7 @@ Controladas exclusivamente pelas variáveis `ENABLE_TEST_USERS` e `TEST_USERS_PA
 | **`teste.posto`** | Supervisor de Posto de Serviço | `["Users"]` | `nivel='POSTO'`, `uorg_id=33`, `posto_id=754` *(1 ou vários postos)* |
 | **`teste.colaborador`** | Colaborador Comum | `["Users"]` | Nenhum *(Sem gestão/lançamento)* |
 
-> **Nota sobre Precedência Híbrida (AD × Banco Local):** No modelo híbrido atual (Pilar 2 do Framework SETISD), o **Active Directory** autentica login/senha e informa os grupos corporativos (`GLO-SEC-HCPE-SETISD`, `DIVGP`/`DIGP`), enquanto a tabela local `usuario_gerencias` (tela `/gerentes`) define os vínculos de **Gerente DIVGP (`DIVGP_ADMIN`)**, **Chefe de Unidade (`UORG`)** e **Supervisor de Posto (`POSTO`)**. Usuários pertencentes ao grupo AD `GLO-SEC-HCPE-SETISD` recebem automaticamente permissão global de **Administrador do Sistema (`isSystemAdmin`)**, sobrepondo vínculos restritos de `UORG`/`POSTO`.
+> **Nota sobre Precedência Híbrida (AD × Banco Local — `v1.3.30`):** No modelo híbrido (Pilar 2 do Framework SETISD), o **Active Directory** autentica login/senha e informa os grupos corporativos (`GLO-SEC-HCPE-SETISD`, `DIVGP`/`DIGP`), enquanto a tabela local `usuario_gerencias` (tela `/gerentes`) define os vínculos de **Gerente DIVGP (`DIVGP_ADMIN`)**, **Chefe de Unidade (`UORG`)** e **Supervisor de Posto (`POSTO`)**. **Quando o usuário possui vínculo explícito cadastrado em `usuario_gerencias` (`POSTO` ou `UORG`), o perfil local prevalece sobre o grupo genérico do AD (`GLO-SEC-HCPE-SETISD` / `DIVGP`)**, garantindo que o escopo atribuído na aplicação seja estritamente respeitado. Usuários do grupo AD `GLO-SEC-HCPE-SETISD` **sem** vínculo local restritivo (bem como as contas `admin`/`root`) recebem permissão global de **Administrador do Sistema (`isSystemAdmin`)**.
 
 ---
 
@@ -46,10 +46,10 @@ Controladas exclusivamente pelas variáveis `ENABLE_TEST_USERS` e `TEST_USERS_PA
    - Gera um **Refresh Token** de longa duração gravado exclusivamente em cookie `HttpOnly`.
 
 2. **Perfil Híbrido (`GET /api/users/me`):**
-   - Combina os claims/grupos do Active Directory com o escopo local da tabela `usuario_gerencias` (`GerenciaProvider.get_user_scope`), retornando `gerencia_nivel` e `is_divgp_gerente`.
-   - No frontend (`frontend/src/stores/auth.ts`), distingue explicitamente:
-     - **`isSystemAdmin`**: estritamente grupo AD `GLO-SEC-HCPE-SETISD` ou usuários `admin`/`root`.
-     - **`isDivgp`**: `isSystemAdmin` ou grupo AD `DIVGP`/`DIVGP.`/`DIGP` ou perfil local `DIVGP_ADMIN`/`DIGP_ADMIN`.
+   - Combina os claims/grupos do Active Directory com o escopo local da tabela `usuario_gerencias` (`GerenciaProvider.get_user_scope`), retornando `gerencia_nivel`, `is_divgp_gerente`, `is_system_admin` e `has_explicit_gerencia`.
+   - No frontend (`frontend/src/stores/auth.ts`) e nos roteadores do backend (`gerencia.py`, `grade.py`, `admin.py`, `uorg.py`), respeita a precedência local:
+     - **`isSystemAdmin`**: contas `admin`/`root`, ou grupo AD `GLO-SEC-HCPE-SETISD` quando o usuário não possuir vínculo local restritivo (`POSTO`/`UORG`) em `usuario_gerencias`.
+     - **`isDivgp`**: `isSystemAdmin`, perfil local `DIVGP_ADMIN`/`DIGP_ADMIN`, ou grupo AD `DIVGP`/`DIVGP.`/`DIGP` (quando não houver vínculo local restritivo).
 
 3. **Autorização nas Requisições:**
    - O cliente frontend envia `Authorization: Bearer <token>` via interceptor do Axios (`frontend/src/services/api.ts`).
@@ -66,9 +66,9 @@ Controladas exclusivamente pelas variáveis `ENABLE_TEST_USERS` e `TEST_USERS_PA
 | :--- | :--- | :--- |
 | **1. Supervisor de Posto de Serviço** | Usuário cadastrado no nível `POSTO` *(1 ou múltiplos postos)* | • Travado na unidade e no(s) posto(s) vinculados (`posto_ids`).<br>• Elabora/edita escalas apenas no(s) seu(s) posto(s) (`⚪ Em elaboração`) e envia individualmente ou por lote (filtrado pelo posto) para revisão da Chefia da Unidade (`🔵 Aguardando revisão`).<br>• Divergências parciais de carga horária no posto são exibidas em **modo informativo** (`⚠️ Alerta: Divergência de Carga Horária`, não impeditivo), mantendo apenas a obrigatoriedade de informar a **Carga Horária mensal** em cada escala antes de enviar.<br>• Visualiza a **Fonte Única de Férias** (somente leitura). |
 | **2. Chefe / Gerente da Unidade** | Usuário cadastrado no nível `UORG` / Unidade | • Travado na(s) sua(s) unidade(s) (bloqueado com `403` para outras unidades no backend e filtro travado no frontend).<br>• Revisa escalas dos postos (`🟣 Em revisão`), devolve com justificativa (`🟠 Devolvida`) ou encaminha direto à DIVGP (`🔷 Aguardando DIVGP`, inclusive com opção **"Enviar somente as escalas corretas"**).<br>• Unidades **sem Posto de Serviço** próprio não exigem a etapa de revisão e encaminham direto à DIVGP. |
-| **3. Gerente da DIVGP** | Nível local `DIVGP_ADMIN`/`DIGP_ADMIN` ou grupo AD `DIVGP`/`DIGP` | • Acesso global às unidades e aos cadastros operacionais (**Feriados**, **Legendas**, **Códigos de Escala**, **Cargos**, **Vínculos**).<br>• **Exclusividade na Gestão da Fonte Única de Férias** (cadastro, edição, exclusão e importação controlada em lote).<br>• Analisa (`💠 Em análise DIVGP`), aprova (`🟡 Aprovada`), devolve (`🟠 Devolvida`), publica/republica cada unidade independentemente (`🟢 Publicada`) preservando histórico (`v1`, `v2`...).<br>• **Não** acessa **Logs & Auditoria** nem **Backup do Banco**. |
-| **4. Administrador do Sistema** | Grupo AD `GLO-SEC-HCPE-SETISD`, `admin` ou `root` | • Alçada irrestrita sobre todas as funcionalidades, sendo o **único** perfil autorizado a visualizar e operar **Logs & Auditoria (`/audit-logs`)** e **Backup do Banco (`/admin`)**. |
-| **5. Consulta Pública / Colaborador (`/consulta-publica`)** | Acesso público sem login ou colaborador sem gerência | • Consulta pública sem login em `/consulta-publica` (`/api/consulta-publica/*`) exibindo **exclusivamente escalas publicadas** (`🟢 Publicada`), com impressão A4 Paisagem, PDF e Histórico de Versões Publicadas. |
+| **3. Gerente da DIVGP** | Nível local `DIVGP_ADMIN`/`DIGP_ADMIN` ou grupo AD `DIVGP`/`DIGP` *(sem vínculo local restritivo)* | • Acesso global às unidades e aos cadastros operacionais (**Feriados**, **Legendas**, **Códigos de Escala**, **Cargos**, **Vínculos**).<br>• **Exclusividade na Gestão da Fonte Única de Férias** (cadastro, edição, exclusão e importação controlada em lote).<br>• Analisa (`💠 Em análise DIVGP`), aprova (`🟡 Aprovada`), devolve (`🟠 Devolvida`) e publica unidades ou lotes filtrados (`🟢 Publicada`), com rastreabilidade de autor e data/hora em log.<br>• **Não** acessa **Logs & Auditoria** nem **Backup do Banco**. |
+| **4. Administrador do Sistema** | Grupo AD `GLO-SEC-HCPE-SETISD` *(sem vínculo local restritivo)*, `admin` ou `root` | • Alçada irrestrita sobre todas as funcionalidades, sendo o **único** perfil autorizado a visualizar e operar **Logs & Auditoria (`/audit-logs`)** e **Backup do Banco (`/admin`)**. |
+| **5. Consulta Pública / Colaborador (`/consulta-publica`)** | Acesso público sem login ou colaborador sem gerência | • Consulta pública sem login em `/consulta-publica` (`/api/consulta-publica/*`) exibindo **exclusivamente escalas publicadas** (`🟢 Publicada`) e combos alimentados apenas por unidades/postos publicados, com impressão A4 Paisagem e PDF. |
 
 ### 3.1. Matriz de Visibilidade de Menus Laterais e Proteção de Rotas
 
