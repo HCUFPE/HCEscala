@@ -1960,7 +1960,8 @@ class GradeProvider:
 
         condicoes = [
             Grade.mes == mes,
-            Grade.ano == ano
+            Grade.ano == ano,
+            Grade.status != "Publicada"
         ]
         if grade_ids is not None:
             if not grade_ids:

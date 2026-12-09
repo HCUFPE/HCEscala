@@ -123,7 +123,7 @@ O sistema implementa um fluxo formal de aprovação com **8 etapas controladas**
 | **5** | 💠 **Em análise DIVGP** | `Em_Analise_DIVGP` | DIVGP está analisando | DIVGP (`Iniciar Análise DIVGP`) |
 | **6** | 🟠 **Devolvida para correção** | `Devolvida` / `Devolvida_Correcao` | Necessita ajuste (com justificativa obrigatória) | Chefia da Unidade ou DIVGP (`Devolver`) |
 | **7** | 🟡 **Aprovada** | `Aprovada` | Aprovada para publicação | DIVGP (`Aprovar`) |
-| **8** | 🟢 **Publicada** | `Publicada` | Escala disponibilizada para consulta (bloqueada) | DIVGP (`Publicar` ou `Publicar Lote`) |
+| **8** | 🟢 **Publicada** | `Publicada` | Escala disponibilizada para consulta (**definitiva — status imutável**) | DIVGP (`Publicar` ou `Publicar Lote`) |
 
 ### 4.2. Controle de Envio por Lote, Escalas por Posto de Serviço e Rastreabilidade
 
@@ -142,9 +142,11 @@ O sistema implementa um fluxo formal de aprovação com **8 etapas controladas**
    - **Revisão:** grava `revisado_por` e `data_revisao`.
    - **Aprovação e Publicação:** grava `aprovado_por`, `data_aprovacao`, `publicado_por` e `data_publicacao`.
    - **Devolução para Correção:** exige justificativa obrigatória e grava `devolvido_por`, `data_devolucao` e `justificativa_devolucao`.
-4. **Histórico de Movimentações (`grade_movimentacoes`) e Publicação sem Controle de Versão (`v1.3.26`):**
-   - Todas as transições individuais ou por lote registram um evento imutável em `grade_movimentacoes` e na trilha de auditoria (`audit_logs`, incluindo os filtros aplicados), registrando quem executou e quando — sem geração de versões (`v1`/`v2`/snapshots) nem rotulagem de republicação.
-   - A DIVGP pode publicar cada unidade individualmente (`POST /api/divgp/unidades/{unidade_id}/publicar`) ou publicar o lote filtrado (`POST /api/grades/publicar-lote`), podendo reabrir para correção quando necessário (`POST /api/divgp/unidades/{unidade_id}/reabrir-correcao`).
+4. **Governança de Status DIVGP, Publicação Definitiva e Controle no Portal DIVGP (`v1.3.26` & `v1.3.34`):**
+   - **Exclusividade DIVGP na avaliação (`STATUS_AVALIACAO_DIVGP`):** após encaminhamento à DIVGP (`Aguardando_DIVGP`, `Em_Analise_DIVGP`, `Aprovada`), somente a DIVGP pode alterar o status ou devolver a escala (`_garantir_permissao_status_divgp`, HTTP `403` para demais perfis).
+   - **Retorno ao órgão de origem (`Devolvida`):** ao devolver uma escala com justificativa obrigatória, a grade volta desbloqueada para ajustes na unidade de origem e, ao salvar as correções, o status muda automaticamente para `Rascunho` (`Em elaboração`).
+   - **Publicação definitiva (`Publicada`):** escalas publicadas tornam-se imutáveis (`_garantir_nao_publicada`, HTTP `400` para qualquer tentativa de alteração de status, edição, exclusão ou reabertura por qualquer perfil).
+   - **Alteração de Status no Portal DIVGP (`/painel-divgp`):** endpoints dedicados `POST /api/divgp/grades/{grade_id}/status` e `POST /api/divgp/grades/status-lote` operam exclusivamente sobre escalas em avaliação pela DIVGP (`Aguardando_DIVGP`, `Em_Analise_DIVGP`, `Aprovada`), permitindo atualizar individualmente ou em lote sem controle de versão (`audit_logs` e `grade_movimentacoes`).
 5. **Consulta Pública das Escalas (`/consulta-publica` e `/api/consulta-publica/*`):**
    - Acesso público sem exigência de login (`meta: { isPublic: true, layout: 'PublicLayout' }`).
    - Isolamento estrito no backend (`Grade.status == "Publicada"` e `apenas_publicadas=True`): tanto os resultados quanto os combos de **Unidade Organizacional** e **Posto de Serviço** (`GET /api/consulta-publica/opcoes`) retornam exclusivamente o que já foi publicado.

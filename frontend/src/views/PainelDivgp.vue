@@ -75,67 +75,67 @@
 
     <!-- TAB 1: TODAS AS ESCALAS & STATUS (VISÃO NOMINAL INSTITUCIONAL) -->
     <div v-if="activeTab === 'todas_escalas'" class="space-y-6 animate-fade-in">
-      <!-- KPI Status Mini Cards (8 Etapas do Fluxo + Total/Sem Escala) -->
+      <!-- KPI Status Mini Cards (8 Etapas do Fluxo + Total/Sem Escala — clicáveis para filtrar) -->
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <!-- Total -->
-        <div class="bg-white p-3.5 rounded-xl border border-gray-200 shadow-xs">
+        <button type="button" @click="filterEscalaStatus = 'TODOS'" class="text-left bg-white p-3.5 rounded-xl border shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'TODOS' ? 'border-purple-500 ring-2 ring-purple-200' : 'border-gray-200'">
           <p class="text-[10px] font-bold uppercase text-gray-400">Total Colaboradores</p>
           <p class="text-xl font-black text-gray-900 mt-0.5">{{ countStatusTotal }}</p>
-        </div>
+        </button>
 
         <!-- Em elaboração -->
-        <div class="bg-white p-3.5 rounded-xl border border-gray-200 bg-gray-50/50 shadow-xs" title="Escala sendo preenchida pelo supervisor">
+        <button type="button" @click="filterEscalaStatus = 'Rascunho'" class="text-left bg-white p-3.5 rounded-xl border bg-gray-50/50 shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'Rascunho' ? 'border-gray-500 ring-2 ring-gray-200' : 'border-gray-200'" title="Escala sendo preenchida pelo supervisor">
           <p class="text-[10px] font-bold uppercase text-gray-500">⚪ Em elaboração</p>
           <p class="text-xl font-black text-gray-700 mt-0.5">{{ countStatusRascunho }}</p>
-        </div>
+        </button>
 
         <!-- Aguardando revisão -->
-        <div class="bg-white p-3.5 rounded-xl border border-blue-200 bg-blue-50/30 shadow-xs" title="Enviada à chefia da unidade">
+        <button type="button" @click="filterEscalaStatus = 'Enviada_Superior'" class="text-left bg-white p-3.5 rounded-xl border bg-blue-50/30 shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'Enviada_Superior' ? 'border-blue-500 ring-2 ring-blue-200' : 'border-blue-200'" title="Enviada à chefia da unidade">
           <p class="text-[10px] font-bold uppercase text-blue-700">🔵 Aguardando revisão</p>
           <p class="text-xl font-black text-blue-800 mt-0.5">{{ countStatusEnviadas }}</p>
-        </div>
+        </button>
 
         <!-- Em revisão -->
-        <div class="bg-white p-3.5 rounded-xl border border-purple-200 bg-purple-50/30 shadow-xs" title="Chefia da unidade está revisando">
+        <button type="button" @click="filterEscalaStatus = 'Em_Revisao'" class="text-left bg-white p-3.5 rounded-xl border bg-purple-50/30 shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'Em_Revisao' ? 'border-purple-500 ring-2 ring-purple-200' : 'border-purple-200'" title="Chefia da unidade está revisando">
           <p class="text-[10px] font-bold uppercase text-purple-700">🟣 Em revisão</p>
           <p class="text-xl font-black text-purple-800 mt-0.5">{{ countStatusEmRevisao }}</p>
-        </div>
+        </button>
 
         <!-- Aguardando DIVGP -->
-        <div class="bg-white p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/30 shadow-xs" title="Lote encaminhado à DIVGP">
+        <button type="button" @click="filterEscalaStatus = 'Aguardando_DIVGP'" class="text-left bg-white p-3.5 rounded-xl border bg-indigo-50/30 shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'Aguardando_DIVGP' ? 'border-indigo-500 ring-2 ring-indigo-200' : 'border-indigo-200'" title="Lote encaminhado à DIVGP">
           <p class="text-[10px] font-bold uppercase text-indigo-700">🔷 Aguardando DIVGP</p>
           <p class="text-xl font-black text-indigo-800 mt-0.5">{{ countStatusAguardandoDivgp }}</p>
-        </div>
+        </button>
 
         <!-- Em análise DIVGP -->
-        <div class="bg-white p-3.5 rounded-xl border border-cyan-200 bg-cyan-50/30 shadow-xs" title="DIVGP está analisando">
+        <button type="button" @click="filterEscalaStatus = 'Em_Analise_DIVGP'" class="text-left bg-white p-3.5 rounded-xl border bg-cyan-50/30 shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'Em_Analise_DIVGP' ? 'border-cyan-500 ring-2 ring-cyan-200' : 'border-cyan-200'" title="DIVGP está analisando">
           <p class="text-[10px] font-bold uppercase text-cyan-800">💠 Em análise DIVGP</p>
           <p class="text-xl font-black text-cyan-900 mt-0.5">{{ countStatusEmAnaliseDivgp }}</p>
-        </div>
+        </button>
 
         <!-- Devolvida para correção -->
-        <div class="bg-white p-3.5 rounded-xl border border-rose-200 bg-rose-50/30 shadow-xs" title="Necessita ajuste">
+        <button type="button" @click="filterEscalaStatus = 'Devolvida'" class="text-left bg-white p-3.5 rounded-xl border bg-rose-50/30 shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'Devolvida' ? 'border-rose-500 ring-2 ring-rose-200' : 'border-rose-200'" title="Necessita ajuste">
           <p class="text-[10px] font-bold uppercase text-rose-700">🟠 Devolvida p/ correção</p>
           <p class="text-xl font-black text-rose-800 mt-0.5">{{ countStatusDevolvidas }}</p>
-        </div>
+        </button>
 
         <!-- Aprovada -->
-        <div class="bg-white p-3.5 rounded-xl border border-amber-200 bg-amber-50/30 shadow-xs" title="Aprovada para publicação">
+        <button type="button" @click="filterEscalaStatus = 'Aprovada'" class="text-left bg-white p-3.5 rounded-xl border bg-amber-50/30 shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'Aprovada' ? 'border-amber-500 ring-2 ring-amber-200' : 'border-amber-200'" title="Aprovada para publicação">
           <p class="text-[10px] font-bold uppercase text-amber-700">🟡 Aprovada</p>
           <p class="text-xl font-black text-amber-800 mt-0.5">{{ countStatusAprovadas }}</p>
-        </div>
+        </button>
 
         <!-- Publicada -->
-        <div class="bg-white p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/30 shadow-xs" title="Escala disponibilizada para consulta">
+        <button type="button" @click="filterEscalaStatus = 'Publicada'" class="text-left bg-white p-3.5 rounded-xl border bg-emerald-50/30 shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'Publicada' ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-emerald-200'" title="Escala disponibilizada para consulta (definitiva)">
           <p class="text-[10px] font-bold uppercase text-emerald-700">🟢 Publicada</p>
           <p class="text-xl font-black text-emerald-800 mt-0.5">{{ countStatusPublicadas }}</p>
-        </div>
+        </button>
 
         <!-- Sem Escala -->
-        <div class="bg-white p-3.5 rounded-xl border border-red-200 bg-red-50/30 shadow-xs">
+        <button type="button" @click="filterEscalaStatus = 'SEM_ESCALA'" class="text-left bg-white p-3.5 rounded-xl border bg-red-50/30 shadow-xs cursor-pointer transition-all hover:shadow-sm" :class="filterEscalaStatus === 'SEM_ESCALA' ? 'border-red-500 ring-2 ring-red-200' : 'border-red-200'">
           <p class="text-[10px] font-bold uppercase text-red-700">🔴 Sem Escala</p>
           <p class="text-xl font-black text-red-800 mt-0.5">{{ countStatusSemEscala }}</p>
-        </div>
+        </button>
       </div>
 
       <!-- Filters Section -->
@@ -159,6 +159,7 @@
           <div class="form-group mb-0">
             <label class="form-label">Status da Escala</label>
             <select v-model="filterEscalaStatus" class="form-control text-xs font-medium">
+              <option value="PARA_APROVACAO_DIVGP">📋 Para Aprovação DIVGP (Aguardando / Em análise / Aprovada)</option>
               <option value="TODOS">Todos os Status</option>
               <option value="Rascunho">⚪ Em elaboração — Escala sendo preenchida pelo supervisor</option>
               <option value="Enviada_Superior">🔵 Aguardando revisão — Enviada à chefia da unidade</option>
@@ -206,11 +207,62 @@
           </div>
         </div>
 
+        <!-- Barra de Ação em Lote DIVGP (para escalas em avaliação da DIVGP) -->
+        <div
+          v-if="elegiveisDivgpFiltradas.length > 0"
+          class="mt-4 p-3 rounded-xl border border-indigo-200 bg-indigo-50/70 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold">
+              📋 {{ elegiveisDivgpFiltradas.length }} escala(s) para aprovação DIVGP
+            </span>
+            <span class="text-indigo-900 font-semibold">
+              {{ selectedGradeIds.length }} selecionada(s)
+            </span>
+            <button
+              type="button"
+              @click="toggleSelecionarTodasDivgp"
+              class="text-indigo-700 hover:text-indigo-900 underline font-bold cursor-pointer"
+            >
+              {{ todasElegiveisSelecionadas ? 'Limpar seleção' : 'Selecionar todas' }}
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select
+              v-model="batchStatusTarget"
+              class="form-control text-xs font-bold py-1.5 w-auto bg-white"
+            >
+              <option value="Em_Analise_DIVGP">💠 Definir como: Em análise DIVGP</option>
+              <option value="Aprovada">🟡 Definir como: Aprovada</option>
+              <option value="Publicada">🟢 Definir como: Publicada (Definitiva)</option>
+              <option value="Devolvida">🟠 Devolver p/ correção (Órgão de origem)</option>
+            </select>
+            <button
+              type="button"
+              @click="aplicarStatusLoteDivgp"
+              :disabled="selectedGradeIds.length === 0 || aplicandoStatusLote"
+              class="px-3.5 py-1.5 bg-purple-700 hover:bg-purple-800 text-white rounded-lg font-bold transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
+            >
+              {{ aplicandoStatusLote ? 'Aplicando...' : `Aplicar Status (${selectedGradeIds.length})` }}
+            </button>
+          </div>
+        </div>
+
         <!-- Table of All Scales -->
         <div class="mt-4 overflow-x-auto border border-gray-200 rounded-xl overflow-hidden">
           <table class="w-full text-xs text-left">
             <thead class="bg-gray-50 text-paper-sidebar uppercase font-bold text-[11px] border-b border-gray-200 select-none">
               <tr>
+                <th class="px-2.5 py-3 text-center w-9">
+                  <input
+                    v-if="elegiveisDivgpFiltradas.length > 0"
+                    type="checkbox"
+                    :checked="todasElegiveisSelecionadas"
+                    @change="toggleSelecionarTodasDivgp"
+                    class="rounded text-purple-700 h-3.5 w-3.5 cursor-pointer"
+                    title="Selecionar todas as escalas aguardando aprovação da DIVGP"
+                  />
+                </th>
                 <th class="px-3.5 py-3">Colaborador / SIAPE</th>
                 <th class="px-3 py-3">Cargo · Cód. Escala</th>
                 <th class="px-3.5 py-3">UORG · UORG Pai</th>
@@ -218,12 +270,12 @@
                 <th class="px-2.5 py-3 text-center">Carga Horária</th>
                 <th class="px-3 py-3 text-center">Status da Escala</th>
                 <th class="px-3 py-3">Observações / Motivo</th>
-                <th class="px-3 py-3 text-center">Ações DIVGP</th>
+                <th class="px-3 py-3 text-center">Definir Status / Ações DIVGP</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
               <tr v-if="loadingEscalas">
-                <td colspan="8" class="px-4 py-12 text-center text-gray-500">
+                <td colspan="9" class="px-4 py-12 text-center text-gray-500">
                   <div class="flex flex-col items-center justify-center gap-2">
                     <div class="w-7 h-7 border-4 border-paper-primary border-t-transparent rounded-full animate-spin"></div>
                     <span>Carregando todas as escalas do hospital...</span>
@@ -232,7 +284,7 @@
               </tr>
 
               <tr v-else-if="filteredTodasEscalas.length === 0">
-                <td colspan="8" class="px-4 py-12 text-center text-gray-500">
+                <td colspan="9" class="px-4 py-12 text-center text-gray-500">
                   <p class="font-medium text-gray-700">Nenhuma escala encontrada para os filtros selecionados.</p>
                   <p class="text-xs text-gray-400 mt-1">Tente ajustar o status, a unidade ou o termo de busca.</p>
                 </td>
@@ -241,9 +293,19 @@
               <tr 
                 v-else 
                 v-for="item in filteredTodasEscalas" 
-                :key="`${item.funcionario_id}-${item.uorg_id}`" 
+                :key="`${item.funcionario_id}-${item.uorg_id}-${item.posto_id || 0}-${item.grade_id || 0}`" 
                 class="hover:bg-slate-50 transition-colors group"
               >
+                <!-- Seleção para ação em lote DIVGP -->
+                <td class="px-2.5 py-2.5 text-center">
+                  <input
+                    v-if="isParaAprovacaoDivgp(item)"
+                    type="checkbox"
+                    :checked="item.grade_id !== null && item.grade_id !== undefined && selectedGradeIds.includes(item.grade_id)"
+                    @change="toggleGradeSelection(item.grade_id)"
+                    class="rounded text-purple-700 h-3.5 w-3.5 cursor-pointer"
+                  />
+                </td>
                 <!-- Colaborador -->
                 <td class="px-3.5 py-2.5 font-medium text-gray-900">
                   <div class="font-bold text-gray-900 truncate max-w-[200px]" :title="item.nome">{{ item.nome }}</div>
@@ -339,76 +401,60 @@
                   <div v-else-if="!item.observacao && !item.justificativa_devolucao" class="text-gray-300">-</div>
                 </td>
 
-                <!-- Ações DIVGP -->
-                <td class="px-3 py-2.5 text-center space-x-1 whitespace-nowrap">
-                  <!-- Iniciar Análise DIVGP (Aguardando DIVGP -> Em análise DIVGP) -->
-                  <button 
-                    v-if="item.grade_id && ['Aguardando_DIVGP', 'Enviada_Superior', 'Enviada', 'Em_Revisao'].includes(item.grade_status)" 
-                    @click="iniciarAnaliseEscalaDivgp(item.grade_id)" 
-                    class="p-1 text-cyan-700 hover:bg-cyan-50 rounded transition-colors inline-flex cursor-pointer"
-                    title="Iniciar Análise DIVGP (Status: Em análise DIVGP)"
-                  >
-                    <MagnifyingGlassIcon class="h-4 w-4" />
-                  </button>
+                <!-- Ações DIVGP: Seta status apenas das escalas na fila de aprovação da DIVGP; Publicada é definitiva -->
+                <td class="px-3 py-2.5 text-center whitespace-nowrap">
+                  <div class="inline-flex items-center justify-center gap-1.5">
+                    <template v-if="isParaAprovacaoDivgp(item)">
+                      <select
+                        :value="item.grade_status"
+                        @change="(e) => onAlterarStatusRowDivgp(item, (e.target as HTMLSelectElement).value, e.target as HTMLSelectElement)"
+                        :disabled="atualizandoGradeId === item.grade_id"
+                        class="text-[11px] font-bold border border-indigo-300 bg-white text-gray-800 rounded-lg px-2 py-1 focus:ring-1 focus:ring-purple-600 cursor-pointer disabled:opacity-50"
+                        title="Alterar status desta escala em avaliação pela DIVGP"
+                      >
+                        <option value="Aguardando_DIVGP">🔷 Aguardando DIVGP</option>
+                        <option value="Em_Analise_DIVGP">💠 Em análise DIVGP</option>
+                        <option value="Aprovada">🟡 Aprovada</option>
+                        <option value="Publicada">🟢 Publicada (Definitiva)</option>
+                        <option value="Devolvida">🟠 Devolver p/ correção</option>
+                      </select>
+                    </template>
 
-                  <!-- Aprovar Escala para Publicação (Em análise DIVGP -> Aprovada) -->
-                  <button 
-                    v-if="item.grade_id && ['Aguardando_DIVGP', 'Em_Analise_DIVGP', 'Enviada_Superior', 'Enviada', 'Em_Revisao'].includes(item.grade_status)" 
-                    @click="aprovarEscalaDivgp(item.grade_id)" 
-                    class="p-1 text-amber-600 hover:bg-amber-50 rounded transition-colors inline-flex cursor-pointer"
-                    title="Aprovar para Publicação (Status: Aprovada)"
-                  >
-                    <CheckBadgeIcon class="h-4 w-4" />
-                  </button>
+                    <span
+                      v-else-if="item.grade_status === 'Publicada'"
+                      class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      title="Escala publicada é definitiva e não pode mais ter o status alterado"
+                    >
+                      🔒 Definitiva
+                    </span>
 
-                  <!-- Homologar & Publicar Oficial (Status: Publicada) -->
-                  <button 
-                    v-if="item.grade_id && item.grade_status !== 'Publicada'" 
-                    @click="publishEscalaDivgp(item.grade_id)" 
-                    class="p-1 text-emerald-700 hover:bg-emerald-50 rounded transition-colors inline-flex cursor-pointer"
-                    title="Publicar Escala para Consulta (Status: Publicada)"
-                  >
-                    <CheckCircleIcon class="h-4 w-4" />
-                  </button>
+                    <span
+                      v-else
+                      class="text-[10px] text-gray-400 italic px-1"
+                      title="Esta escala ainda está sob responsabilidade do órgão de origem"
+                    >
+                      Na unidade
+                    </span>
 
-                  <!-- Devolver para Correção -->
-                  <button 
-                    v-if="item.grade_id && item.grade_status !== 'Publicada' && item.grade_status !== 'Devolvida'" 
-                    @click="devolverEscalaDivgp(item.grade_id)" 
-                    class="p-1 text-rose-600 hover:bg-rose-50 rounded transition-colors inline-flex cursor-pointer"
-                    title="Devolver para Correção (Necessita ajuste — Status: Devolvida para correção)"
-                  >
-                    <ArrowUturnLeftIcon class="h-4 w-4" />
-                  </button>
+                    <!-- Histórico de Movimentações -->
+                    <button 
+                      v-if="item.grade_id" 
+                      @click="openHistoricoEscalaDivgp(item)" 
+                      class="p-1 text-slate-600 hover:bg-slate-100 rounded transition-colors inline-flex cursor-pointer"
+                      title="Ver Histórico de Movimentações (Envio, revisão, aprovação e devoluções)"
+                    >
+                      <ClockIcon class="h-4 w-4" />
+                    </button>
 
-                  <!-- Histórico de Movimentações -->
-                  <button 
-                    v-if="item.grade_id" 
-                    @click="openHistoricoEscalaDivgp(item)" 
-                    class="p-1 text-slate-600 hover:bg-slate-100 rounded transition-colors inline-flex cursor-pointer"
-                    title="Ver Histórico de Movimentações (Envio, revisão, aprovação e devoluções)"
-                  >
-                    <ClockIcon class="h-4 w-4" />
-                  </button>
-
-                  <!-- Reabrir Escala Publicada -->
-                  <button 
-                    v-if="item.grade_id && item.grade_status === 'Publicada'" 
-                    @click="reabrirEscalaDivgp(item.grade_id)" 
-                    class="p-1 text-amber-600 hover:bg-amber-50 rounded transition-colors inline-flex cursor-pointer"
-                    title="Reabrir Escala (Retornar para Rascunho / Desbloquear)"
-                  >
-                    <LockOpenIcon class="h-4 w-4" />
-                  </button>
-
-                  <!-- Abrir Módulo de Escala da UORG -->
-                  <router-link 
-                    :to="`/grade?uorg_id=${item.uorg_id}&mes=${selectedMes}&ano=${selectedAno}`"
-                    class="p-1 text-purple-700 hover:bg-purple-50 rounded transition-colors inline-flex cursor-pointer"
-                    title="Abrir Matriz Completa da Escala"
-                  >
-                    <ArrowTopRightOnSquareIcon class="h-4 w-4" />
-                  </router-link>
+                    <!-- Abrir Módulo de Escala da UORG -->
+                    <router-link 
+                      :to="`/grade?uorg_id=${item.uorg_id}&mes=${selectedMes}&ano=${selectedAno}`"
+                      class="p-1 text-purple-700 hover:bg-purple-50 rounded transition-colors inline-flex cursor-pointer"
+                      title="Abrir Matriz Completa da Escala"
+                    >
+                      <ArrowTopRightOnSquareIcon class="h-4 w-4" />
+                    </router-link>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -521,17 +567,18 @@
               <tr>
                 <th class="px-4 py-3.5">Unidade Organizacional (UORG) / UORG Pai</th>
                 <th class="px-3 py-3.5 text-center">Colaboradores</th>
+                <th class="px-3 py-3.5 text-center">Para Aprovação DIVGP</th>
                 <th class="px-3 py-3.5 text-center">Publicadas</th>
                 <th class="px-3 py-3.5 text-center">Pendentes</th>
                 <th class="px-3 py-3.5 text-center">Sem Grade</th>
                 <th class="px-3 py-3.5 min-w-[120px]">Progresso</th>
-                <th class="px-3.5 py-3.5 text-center">Publicação da Unidade & Versão</th>
+                <th class="px-3.5 py-3.5 text-center">Publicação da Unidade</th>
                 <th class="px-4 py-3.5 text-center">Ações Independentes por Unidade</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
               <tr v-if="loading">
-                <td colspan="8" class="px-4 py-12 text-center text-gray-500">
+                <td colspan="9" class="px-4 py-12 text-center text-gray-500">
                   <div class="flex flex-col items-center justify-center gap-2">
                     <div class="w-7 h-7 border-4 border-paper-primary border-t-transparent rounded-full animate-spin"></div>
                     <span>Calculando indicadores institucionais DIVGP...</span>
@@ -540,7 +587,7 @@
               </tr>
 
               <tr v-else-if="filteredUnidades.length === 0">
-                <td colspan="8" class="px-4 py-12 text-center text-gray-500">
+                <td colspan="9" class="px-4 py-12 text-center text-gray-500">
                   <p class="font-medium text-gray-700">Nenhuma unidade encontrada para os filtros selecionados.</p>
                 </td>
               </tr>
@@ -567,6 +614,19 @@
 
                 <td class="px-3 py-3 text-center font-bold text-gray-800">
                   {{ u.total_colaboradores }}
+                </td>
+
+                <td class="px-3 py-3 text-center">
+                  <button
+                    v-if="(u.total_para_aprovacao_divgp || 0) > 0"
+                    type="button"
+                    @click="filtrarEscalasPorUnidade(u, 'PARA_APROVACAO_DIVGP')"
+                    class="px-2 py-0.5 rounded-md font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                    title="Abrir escalas desta unidade para aprovação da DIVGP"
+                  >
+                    {{ u.total_para_aprovacao_divgp }}
+                  </button>
+                  <span v-else class="text-gray-400 font-bold">0</span>
                 </td>
 
                 <td class="px-3 py-3 text-center">
@@ -637,32 +697,21 @@
                 <!-- Ações Independentes por Unidade -->
                 <td class="px-4 py-3 text-center">
                   <div class="flex flex-wrap items-center justify-center gap-1.5">
-                    <!-- Publicar Unidade Individualmente -->
+                    <!-- Publicar Unidade Individualmente (apenas escalas enviadas para aprovação da DIVGP) -->
                     <button 
-                      v-if="u.total_pendentes > 0 || !u.unidade_publicada"
+                      v-if="(u.total_para_aprovacao_divgp || 0) > 0"
                       @click="openPublicarUnidadeModal(u)"
                       class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
-                      title="Publicar esta unidade individualmente sem aguardar as demais unidades"
+                      title="Publicar as escalas desta unidade que estão para aprovação da DIVGP"
                     >
                       <CheckCircleIcon class="h-3.5 w-3.5" />
                       <span>Publicar Unidade</span>
                     </button>
 
-                    <!-- Reabrir Unidade Publicada para Correção -->
                     <button 
-                      v-if="u.total_publicadas > 0"
-                      @click="reabrirUnidadePublicada(u)"
-                      class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                      title="Reabrir unidade publicada para ajustes/correção"
-                    >
-                      <LockOpenIcon class="h-3.5 w-3.5" />
-                      <span>Reabrir p/ Correção</span>
-                    </button>
-
-                    <button 
-                      @click="filtrarEscalasPorUnidade(u)"
+                      @click="filtrarEscalasPorUnidade(u, (u.total_para_aprovacao_divgp || 0) > 0 ? 'PARA_APROVACAO_DIVGP' : 'TODOS')"
                       class="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                      title="Ver todas as escalas e status desta unidade"
+                      title="Ver e avaliar escalas desta unidade"
                     >
                       <ListBulletIcon class="h-3.5 w-3.5" />
                       <span>Ver Escalas</span>
@@ -1015,8 +1064,6 @@ import {
   EyeIcon,
   ListBulletIcon,
   CheckCircleIcon,
-  ArrowUturnLeftIcon,
-  LockOpenIcon,
   ArrowTopRightOnSquareIcon,
   ClockIcon
 } from '@heroicons/vue/24/outline';
@@ -1078,10 +1125,21 @@ const openTabHistoricoEscalas = async () => {
 const loadingEscalas = ref(false);
 const todasEscalasLista = ref<DivgpEscalaDetalheItem[]>([]);
 const searchEscalaTerm = ref('');
-const filterEscalaStatus = ref('TODOS');
+const filterEscalaStatus = ref('PARA_APROVACAO_DIVGP');
 const filterEscalaUorgPai = ref('TODOS');
 const filterEscalaUorg = ref<number | 'TODOS'>('TODOS');
 const filterEscalaCargo = ref<number | 'TODOS'>('TODOS');
+
+// Seleção e alteração de status em lote/linha no Portal DIVGP
+const STATUS_PARA_APROVACAO_DIVGP = ['Aguardando_DIVGP', 'Em_Analise_DIVGP', 'Aprovada'];
+const selectedGradeIds = ref<number[]>([]);
+const batchStatusTarget = ref<string>('Em_Analise_DIVGP');
+const aplicandoStatusLote = ref(false);
+const atualizandoGradeId = ref<number | null>(null);
+
+const isParaAprovacaoDivgp = (item: DivgpEscalaDetalheItem): boolean => {
+  return Boolean(item.grade_id) && STATUS_PARA_APROVACAO_DIVGP.includes(item.grade_status);
+};
 
 // Persistência automática do status da última pesquisa/filtro
 useSearchFilterState('painel_divgp', {
@@ -1151,6 +1209,7 @@ const getStatusBadgeClass = (status?: string | null): string => {
 
 const statusMatchesFilter = (itemStatus: string, filterVal: string): boolean => {
   if (filterVal === 'TODOS') return true;
+  if (filterVal === 'PARA_APROVACAO_DIVGP') return STATUS_PARA_APROVACAO_DIVGP.includes(itemStatus);
   if (filterVal === 'SEM_ESCALA') return itemStatus === 'Sem Escala';
   if (filterVal === 'Rascunho') return ['Rascunho', 'Em_Elaboracao', 'Em elaboração'].includes(itemStatus);
   if (filterVal === 'Enviada_Superior') return ['Enviada_Superior', 'Enviada', 'Aguardando_Revisao', 'Aguardando revisão'].includes(itemStatus);
@@ -1218,6 +1277,35 @@ const filteredTodasEscalas = computed(() => {
     return true;
   });
 });
+
+const elegiveisDivgpFiltradas = computed(() => {
+  return filteredTodasEscalas.value.filter(item => isParaAprovacaoDivgp(item));
+});
+
+const todasElegiveisSelecionadas = computed(() => {
+  if (elegiveisDivgpFiltradas.value.length === 0) return false;
+  return elegiveisDivgpFiltradas.value.every(item => item.grade_id && selectedGradeIds.value.includes(item.grade_id));
+});
+
+const toggleGradeSelection = (gradeId?: number | null) => {
+  if (!gradeId) return;
+  const idx = selectedGradeIds.value.indexOf(gradeId);
+  if (idx >= 0) {
+    selectedGradeIds.value.splice(idx, 1);
+  } else {
+    selectedGradeIds.value.push(gradeId);
+  }
+};
+
+const toggleSelecionarTodasDivgp = () => {
+  if (todasElegiveisSelecionadas.value) {
+    selectedGradeIds.value = [];
+  } else {
+    selectedGradeIds.value = elegiveisDivgpFiltradas.value
+      .map(item => item.grade_id)
+      .filter((id): id is number => Boolean(id));
+  }
+};
 
 // ==========================================
 // Estado Tab 2: Resumo por Unidade
@@ -1330,10 +1418,11 @@ const fetchAuxiliary = async () => {
 };
 
 // Alternar para a aba de todas as escalas já filtrando pela UORG clicada
-const filtrarEscalasPorUnidade = (u: DivgpUnidadeStatusItem) => {
+const filtrarEscalasPorUnidade = (u: DivgpUnidadeStatusItem, statusPadrao: string = 'TODOS') => {
   const targetId = u.uorg_id || u.unidade_id;
   filterEscalaUorg.value = targetId;
-  filterEscalaStatus.value = 'TODOS';
+  filterEscalaStatus.value = statusPadrao;
+  selectedGradeIds.value = [];
   activeTab.value = 'todas_escalas';
 };
 
@@ -1352,51 +1441,85 @@ const openFaltantesModal = async (u: DivgpUnidadeStatusItem) => {
   }
 };
 
-// Ações diretas da DIVGP sobre uma escala
-const iniciarAnaliseEscalaDivgp = async (gradeId: number) => {
+// Alteração direta de status pela DIVGP em uma escala da fila de aprovação DIVGP
+const onAlterarStatusRowDivgp = async (
+  item: DivgpEscalaDetalheItem,
+  novoStatus: string,
+  selectEl?: HTMLSelectElement
+) => {
+  if (!item.grade_id || novoStatus === item.grade_status) return;
+  let justificativa: string | undefined = undefined;
+
+  if (novoStatus === 'Devolvida') {
+    const motivo = prompt(`Informe a justificativa obrigatória para devolver a escala de ${item.nome} ao órgão de origem (${item.uorg_nome}):`);
+    if (motivo === null) {
+      if (selectEl) selectEl.value = item.grade_status;
+      return;
+    }
+    if (motivo.trim().length < 3) {
+      alert('É obrigatório informar a justificativa de devolução (mínimo de 3 caracteres).');
+      if (selectEl) selectEl.value = item.grade_status;
+      return;
+    }
+    justificativa = motivo.trim();
+  } else if (novoStatus === 'Publicada') {
+    if (!confirm(`Confirma publicar a escala de ${item.nome}? Atenção: após publicada, o status é definitivo e não poderá mais ser alterado.`)) {
+      if (selectEl) selectEl.value = item.grade_status;
+      return;
+    }
+  }
+
+  atualizandoGradeId.value = item.grade_id;
   try {
-    await gradeService.iniciarAnaliseDivgp(gradeId);
+    await divgpService.alterarStatusGrade(item.grade_id, novoStatus, justificativa);
+    selectedGradeIds.value = selectedGradeIds.value.filter(id => id !== item.grade_id);
     await fetchAllData();
   } catch (err: any) {
-    alert('Erro ao iniciar análise DIVGP: ' + (err.response?.data?.detail || err.message));
+    if (selectEl) selectEl.value = item.grade_status;
+    alert('Erro ao atualizar status da escala: ' + (err.response?.data?.detail || err.message));
+  } finally {
+    atualizandoGradeId.value = null;
   }
 };
 
-const aprovarEscalaDivgp = async (gradeId: number) => {
-  if (!confirm('Deseja aprovar esta escala para publicação (Status: Aprovada)?')) return;
-  try {
-    await gradeService.aprovarGrade(gradeId);
-    alert('Escala aprovada para publicação com sucesso!');
-    await fetchAllData();
-  } catch (err: any) {
-    alert('Erro ao aprovar escala: ' + (err.response?.data?.detail || err.message));
-  }
-};
+// Alteração de status em lote no Portal DIVGP para as escalas selecionadas
+const aplicarStatusLoteDivgp = async () => {
+  if (selectedGradeIds.value.length === 0) return;
+  const novoStatus = batchStatusTarget.value;
+  let justificativa: string | undefined = undefined;
 
-const publishEscalaDivgp = async (gradeId: number) => {
-  if (!confirm('Deseja publicar esta escala e disponibilizá-la para consulta (Status: Publicada)?')) return;
-  try {
-    await gradeService.publishGrade(gradeId);
-    alert('Escala publicada e disponibilizada para consulta com sucesso!');
-    await fetchAllData();
-  } catch (err: any) {
-    alert('Erro ao publicar: ' + (err.response?.data?.detail || err.message));
+  if (novoStatus === 'Devolvida') {
+    const motivo = prompt(`Informe a justificativa obrigatória para devolver ${selectedGradeIds.value.length} escala(s) ao órgão de origem para ajustes:`);
+    if (motivo === null) return;
+    if (motivo.trim().length < 3) {
+      alert('É obrigatório informar a justificativa de devolução (mínimo de 3 caracteres).');
+      return;
+    }
+    justificativa = motivo.trim();
+  } else if (novoStatus === 'Publicada') {
+    if (!confirm(`Confirma publicar ${selectedGradeIds.value.length} escala(s) selecionada(s)? Atenção: após publicadas, o status é definitivo e não poderá mais ser alterado.`)) {
+      return;
+    }
+  } else {
+    if (!confirm(`Deseja alterar o status de ${selectedGradeIds.value.length} escala(s) selecionada(s) para "${getStatusDisplayLabel(novoStatus)}"?`)) {
+      return;
+    }
   }
-};
 
-const devolverEscalaDivgp = async (gradeId: number) => {
-  const motivo = prompt('Informe a justificativa obrigatória para devolução da escala para correção:');
-  if (motivo === null) return;
-  if (motivo.trim().length < 3) {
-    alert('É obrigatório informar a justificativa de devolução (mínimo de 3 caracteres).');
-    return;
-  }
+  aplicandoStatusLote.value = true;
   try {
-    await gradeService.devolverGrade(gradeId, motivo.trim());
-    alert('Escala devolvida para correção com justificativa registrada!');
+    const res = await divgpService.alterarStatusLote(selectedGradeIds.value, novoStatus, justificativa);
+    let msg = res.message || 'Status atualizado com sucesso!';
+    if (res.erros && res.erros.length > 0) {
+      msg += '\n\nAvisos:\n- ' + res.erros.slice(0, 5).join('\n- ');
+    }
+    alert(msg);
+    selectedGradeIds.value = [];
     await fetchAllData();
   } catch (err: any) {
-    alert('Erro ao devolver: ' + (err.response?.data?.detail || err.message));
+    alert('Erro ao atualizar status em lote: ' + (err.response?.data?.detail || err.message));
+  } finally {
+    aplicandoStatusLote.value = false;
   }
 };
 
@@ -1482,31 +1605,6 @@ const confirmarPublicacaoUnidadeIndividual = async () => {
     publicarUnidadeError.value = err.response?.data?.detail || err.message || 'Erro ao publicar unidade.';
   } finally {
     publicandoUnidade.value = false;
-  }
-};
-
-const reabrirUnidadePublicada = async (u: DivgpUnidadeStatusItem) => {
-  const targetId = u.uorg_id || u.unidade_id;
-  const uNome = u.uorg_nome || u.unidade_nome;
-  const motivo = prompt(`Informe o motivo para reabrir a unidade "${uNome}" para correção:`);
-  if (motivo === null) return;
-  try {
-    const res = await divgpService.reabrirUnidadeParaCorrecao(targetId, selectedMes.value, selectedAno.value, motivo.trim() || undefined);
-    alert(res.message || 'Unidade reaberta para correção com sucesso!');
-    await fetchAllData();
-  } catch (err: any) {
-    alert('Erro ao reabrir unidade: ' + (err.response?.data?.detail || err.message));
-  }
-};
-
-const reabrirEscalaDivgp = async (gradeId: number) => {
-  if (!confirm('Deseja reabrir esta escala publicada? Ela retornará para o status de rascunho.')) return;
-  try {
-    await gradeService.reabrirGrade(gradeId);
-    alert('Escala reaberta com sucesso!');
-    await fetchAllData();
-  } catch (err: any) {
-    alert('Erro ao reabrir: ' + (err.response?.data?.detail || err.message));
   }
 };
 

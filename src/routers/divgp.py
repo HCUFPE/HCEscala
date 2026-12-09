@@ -29,6 +29,7 @@ class DivgpSumarioResponse(BaseModel):
     unidades_pendentes: int
     total_colaboradores: int
     total_publicadas: int
+    total_para_aprovacao_divgp: int = 0
     percentual_geral: float
 
 class DivgpUnidadeStatusItem(BaseModel):
@@ -42,6 +43,7 @@ class DivgpUnidadeStatusItem(BaseModel):
     setor_nome: str
     total_colaboradores: int
     total_publicadas: int
+    total_para_aprovacao_divgp: int = 0
     total_pendentes: int
     total_sem_grade: int
     percentual_conclusao: float
@@ -177,6 +179,66 @@ class DivgpPublicarUnidadeRequest(BaseModel):
 
 class DivgpReabrirUnidadeRequest(BaseModel):
     motivo: Optional[str] = None
+
+
+class DivgpAlterarStatusRequest(BaseModel):
+    status: str
+    justificativa: Optional[str] = None
+
+
+class DivgpAlterarStatusLoteRequest(BaseModel):
+    grade_ids: List[int]
+    status: str
+    justificativa: Optional[str] = None
+
+
+@router.post("/grades/{grade_id}/status")
+@digp_router.post("/grades/{grade_id}/status")
+async def divgp_alterar_status_grade(
+    grade_id: int,
+    data: DivgpAlterarStatusRequest,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Atualiza no Portal DIVGP o status de uma escala que esteja para aprovação da DIVGP
+    (Aguardando_DIVGP, Em_Analise_DIVGP ou Aprovada). Escalas Publicadas são definitivas.
+    """
+    atualizada = await DivgpController.set_grade_status(
+        session=session,
+        grade_id=grade_id,
+        novo_status=data.status,
+        username=user_info["username"],
+        justificativa=data.justificativa,
+        user_groups=user_info.get("groups"),
+        is_admin=user_info["is_admin"]
+    )
+    return {
+        "id": atualizada.id,
+        "status": atualizada.status,
+        "message": f"Status da escala atualizado para '{atualizada.status}'."
+    }
+
+
+@router.post("/grades/status-lote")
+@digp_router.post("/grades/status-lote")
+async def divgp_alterar_status_lote(
+    data: DivgpAlterarStatusLoteRequest,
+    session: AsyncSession = Depends(get_app_db_session),
+    user_info: dict = Depends(get_current_user_info)
+):
+    """
+    Atualiza em lote no Portal DIVGP o status de escalas que estejam na fila de aprovação da DIVGP.
+    """
+    return await DivgpController.set_status_lote(
+        session=session,
+        grade_ids=data.grade_ids,
+        novo_status=data.status,
+        username=user_info["username"],
+        justificativa=data.justificativa,
+        user_groups=user_info.get("groups"),
+        is_admin=user_info["is_admin"]
+    )
 
 
 @router.post("/unidades/{unidade_id}/publicar")

@@ -84,6 +84,7 @@ class DivgpProvider:
         detalhes_unidades = []
         total_colab_hospital = 0
         total_pub_hospital = 0
+        total_para_aprovacao_hospital = 0
         total_unidades_100 = 0
         total_unidades_pendentes = 0
 
@@ -101,6 +102,10 @@ class DivgpProvider:
             grades_map = {g.funcionario_id: g for g in grades_unid}
             
             total_pub = sum(1 for g in grades_unid if g.status == "Publicada")
+            total_para_aprov_divgp = sum(
+                1 for g in grades_unid
+                if g.status in ("Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada")
+            )
             total_pend = sum(
                 1 for g in grades_unid
                 if g.status in [
@@ -128,6 +133,7 @@ class DivgpProvider:
 
             total_colab_hospital += total_colab
             total_pub_hospital += total_pub
+            total_para_aprovacao_hospital += total_para_aprov_divgp
 
             uorg_pai_nome = u.uorg_pai.nome if u.uorg_pai else "Nível Raiz"
 
@@ -162,6 +168,7 @@ class DivgpProvider:
                 "setor_nome": uorg_pai_nome,
                 "total_colaboradores": total_colab,
                 "total_publicadas": total_pub,
+                "total_para_aprovacao_divgp": total_para_aprov_divgp,
                 "total_pendentes": total_pend,
                 "total_sem_grade": total_sem_grade,
                 "percentual_conclusao": pct,
@@ -189,6 +196,7 @@ class DivgpProvider:
                 "percentual_geral_hospital": pct_geral,
                 "total_colaboradores": total_colab_hospital,
                 "total_publicadas": total_pub_hospital,
+                "total_para_aprovacao_divgp": total_para_aprovacao_hospital,
                 "percentual_geral": pct_geral
             },
             "unidades": detalhes_unidades
@@ -372,8 +380,11 @@ class DivgpProvider:
             feriados_oficiais_dias=feriados_oficiais_dias
         )
 
+        grades_map_posto: Dict[tuple, Grade] = {}
         grades_map: Dict[tuple, Grade] = {}
         for g in todas_grades:
+            if g.posto_id is not None:
+                grades_map_posto[(g.funcionario_id, g.uorg_id, g.posto_id)] = g
             grades_map[(g.funcionario_id, g.uorg_id)] = g
 
         itens = []
@@ -387,12 +398,14 @@ class DivgpProvider:
 
             target_uorg = l.uorg
             target_uorg_id = l.uorg_id or (target_uorg.id if target_uorg else None)
-            chave = (f.id, target_uorg_id)
-            if chave in processados:
+            chave_posto = (f.id, target_uorg_id, l.posto_id)
+            if chave_posto in processados:
                 continue
-            processados.add(chave)
+            processados.add(chave_posto)
 
-            grade = grades_map.get(chave)
+            grade = grades_map_posto.get(chave_posto) if l.posto_id is not None else None
+            if not grade:
+                grade = grades_map.get((f.id, target_uorg_id))
 
             # Filtro por UORG
             if uorg_id and target_uorg_id != uorg_id:
@@ -420,6 +433,9 @@ class DivgpProvider:
             if status_filter and status_filter.upper() != "TODOS":
                 if status_filter.upper() == "SEM_ESCALA" and grade_status != "Sem Escala":
                     continue
+                elif status_filter.upper() == "PARA_APROVACAO_DIVGP":
+                    if grade_status not in ("Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada"):
+                        continue
                 elif status_filter.upper() != "SEM_ESCALA" and not GradeProvider.status_corresponde(grade_status, status_filter):
                     continue
 

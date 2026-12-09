@@ -73,6 +73,30 @@ def _is_cargo_assistencial(nome: str) -> bool:
     return any(a in norm for a in assistenciais)
 
 class GradeController:
+    STATUS_AVALIACAO_DIVGP = ("Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada")
+    STATUS_EXCLUSIVOS_DIVGP = ("Em_Analise_DIVGP", "Aprovada", "Publicada")
+    STATUS_DEVOLVIDA = ("Devolvida", "Devolvida_Correcao")
+
+    @staticmethod
+    def _garantir_nao_publicada(grade):
+        if grade and grade.status == "Publicada":
+            raise HTTPException(
+                status_code=400,
+                detail="Esta escala já foi publicada e é definitiva: o status não pode mais ser alterado."
+            )
+
+    @staticmethod
+    def _garantir_permissao_status_divgp(grade, is_admin: bool, acao: str = "alterar o status desta escala"):
+        GradeController._garantir_nao_publicada(grade)
+        if grade and grade.status in GradeController.STATUS_AVALIACAO_DIVGP and not is_admin:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    f"Acesso negado: esta escala já foi encaminhada para avaliação da DIVGP ({grade.status}). "
+                    f"Somente a DIVGP pode {acao} ou devolvê-la para ajustes na unidade de origem."
+                )
+            )
+
     @staticmethod
     async def _validar_bloqueio_ferias(
         session: AsyncSession,
@@ -1110,8 +1134,9 @@ class GradeController:
             acao="encaminhar escalas para revisão"
         )
 
-        if grade.status == "Publicada":
-            raise HTTPException(status_code=400, detail="Esta grade já foi homologada e publicada pela DIVGP.")
+        GradeController._garantir_permissao_status_divgp(
+            grade, is_admin, "encaminhar ou alterar o status desta escala"
+        )
 
         GradeController._exigir_carga_horaria_informada(grade)
         status_ant = grade.status
@@ -1362,6 +1387,9 @@ class GradeController:
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
+        GradeController._garantir_permissao_status_divgp(
+            grade, is_admin, "iniciar revisão ou alterar o status desta escala"
+        )
         is_top = await GerenciaProvider.is_top_level_manager(session, username, grade.uorg_id, user_groups)
         if not is_top and not is_admin:
             raise HTTPException(
@@ -1395,8 +1423,9 @@ class GradeController:
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
-        if grade.status == "Publicada":
-            raise HTTPException(status_code=400, detail="Esta escala já foi publicada.")
+        GradeController._garantir_permissao_status_divgp(
+            grade, is_admin, "encaminhar ou alterar o status desta escala"
+        )
 
         is_top = await GerenciaProvider.is_top_level_manager(session, username, grade.uorg_id, user_groups)
         if not is_top and not is_admin:
@@ -1648,6 +1677,12 @@ class GradeController:
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
+        GradeController._garantir_nao_publicada(grade)
+        if grade.status not in GradeController.STATUS_AVALIACAO_DIVGP:
+            raise HTTPException(
+                status_code=400,
+                detail="Somente escalas encaminhadas para avaliação da DIVGP podem entrar em análise DIVGP."
+            )
         status_ant = grade.status
         atualizada = await GradeProvider.iniciar_analise_divgp(session, id, username, observacao)
         await registrar_log(
@@ -1673,6 +1708,12 @@ class GradeController:
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
+        GradeController._garantir_nao_publicada(grade)
+        if grade.status not in GradeController.STATUS_AVALIACAO_DIVGP:
+            raise HTTPException(
+                status_code=400,
+                detail="Somente escalas encaminhadas para avaliação da DIVGP podem ser aprovadas pela DIVGP."
+            )
 
         GradeController._exigir_carga_horaria_informada(grade)
         status_ant = grade.status
@@ -1719,13 +1760,23 @@ class GradeController:
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
 
-        # Apenas gestores do nível superior (ou DIVGP) podem devolver
-        is_top = await GerenciaProvider.is_top_level_manager(session, username, grade.uorg_id, user_groups)
-        if not is_top and not is_admin:
-            raise HTTPException(
-                status_code=403,
-                detail="Apenas o gestor de nível hierárquico superior ou a DIVGP pode devolver a escala para correções."
-            )
+        GradeController._garantir_nao_publicada(grade)
+
+        # Se já está em avaliação da DIVGP, SOMENTE a DIVGP pode devolver para o órgão de origem
+        if grade.status in GradeController.STATUS_AVALIACAO_DIVGP:
+            if not is_admin:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Esta escala já está em avaliação pela DIVGP. Somente a DIVGP pode devolvê-la para ajustes na unidade de origem."
+                )
+        else:
+            # Fora da fila da DIVGP, apenas chefia superior ou DIVGP pode devolver
+            is_top = await GerenciaProvider.is_top_level_manager(session, username, grade.uorg_id, user_groups)
+            if not is_top and not is_admin:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Apenas o gestor de nível hierárquico superior ou a DIVGP pode devolver a escala para correções."
+                )
 
         if not motivo or len(motivo.strip()) < 3:
             raise HTTPException(
@@ -1760,12 +1811,13 @@ class GradeController:
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
 
-        # Validar se o usuário é gestor do nível hierárquico mais alto
-        is_top = await GerenciaProvider.is_top_level_manager(session, username, grade.uorg_id, user_groups)
-        if not is_top and not is_admin:
+        GradeController._garantir_nao_publicada(grade)
+
+        # Somente a DIVGP pode homologar e publicar escalas
+        if not is_admin:
             raise HTTPException(
                 status_code=403,
-                detail="Apenas o gerente do nível hierárquico mais alto (ou a DIVGP) pode homologar e liberar a escala para publicação. Utilize a opção 'Liberar para Superior'."
+                detail="Somente a DIVGP pode homologar e publicar escalas."
             )
         
         GradeController._exigir_carga_horaria_informada(grade)
@@ -1898,45 +1950,10 @@ class GradeController:
         motivo: Optional[str] = None,
         is_admin: bool = False
     ) -> Dict[str, Any]:
-        if not is_admin:
-            raise HTTPException(
-                status_code=403,
-                detail="Apenas a DIVGP ou administradores podem reabrir uma unidade publicada para correção e republicação."
-            )
-        if mes < 1 or mes > 12 or ano < 2000 or ano > 2100:
-            raise HTTPException(status_code=400, detail="Mês ou ano inválido.")
-
-        total = await GradeProvider.reabrir_unidade_para_correcao(
-            session, unidade_id, mes, ano, username, motivo=motivo
+        raise HTTPException(
+            status_code=400,
+            detail="Escalas publicadas são definitivas e não podem mais ter o status alterado ou ser reabertas."
         )
-        if total == 0:
-            raise HTTPException(
-                status_code=400,
-                detail="Nenhuma escala publicada encontrada nesta unidade para reabertura."
-            )
-        await registrar_log(
-            session=session,
-            usuario=username,
-            tela="Painel DIVGP",
-            tabela="grades_lote",
-            operacao="REABERTURA_UNIDADE_CORRECAO",
-            registro_id=f"{unidade_id}:{mes}:{ano}",
-            dados_anteriores={"status_unidade": "Publicada"},
-            dados_posteriores={
-                "status_unidade": "Em_Analise_DIVGP",
-                "total_reabertas": total,
-                "reaberto_por": username,
-                "motivo": motivo
-            }
-        )
-        await session.commit()
-        return {
-            "message": f"Unidade reaberta para correção ({total} escala(s)).",
-            "total": total,
-            "unidade_id": unidade_id,
-            "mes": mes,
-            "ano": ano
-        }
 
     @staticmethod
     async def publish_all_in_unit(
@@ -1954,20 +1971,14 @@ class GradeController:
         status_filter: Optional[str] = None,
         apenas_publicadas: bool = False,
         search_term: Optional[str] = None,
-        incluir_subordinadas: bool = False
+        incluir_subordinadas: bool = False,
+        somente_avaliacao_divgp: bool = False
     ):
-        # Validar se o usuário é gestor do nível hierárquico mais alto ou DIVGP
-        if unidade_id is not None:
-            is_top = await GerenciaProvider.is_top_level_manager(session, username, unidade_id, user_groups)
-            if not is_top and not is_admin:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Apenas a DIVGP (ou gestor de nível hierárquico superior) pode publicar escalas."
-                )
-        elif not is_admin:
+        # Somente a DIVGP pode publicar lotes de escalas
+        if not is_admin:
             raise HTTPException(
                 status_code=403,
-                detail="Apenas a DIVGP pode publicar escalas sem selecionar uma unidade específica."
+                detail="Somente a DIVGP pode publicar escalas."
             )
 
         resumo = await GradeController.get_resumo_lote(
@@ -2032,16 +2043,27 @@ class GradeController:
                 )
             )
 
-        ids_publicar = {p["grade_id"] for p in resumo["prontas_envio"] if p.get("grade_id")}
+        ids_publicar = {
+            p["grade_id"]
+            for p in resumo["prontas_envio"]
+            if p.get("grade_id")
+            and p.get("status") != "Publicada"
+            and (not somente_avaliacao_divgp or p.get("status") in GradeController.STATUS_AVALIACAO_DIVGP)
+        }
         if is_admin:
             for d in resumo["divergentes_ch"]:
                 if "Excedente" in d["motivo"] and d.get("grade_id"):
-                    ids_publicar.add(d["grade_id"])
+                    if not somente_avaliacao_divgp:
+                        ids_publicar.add(d["grade_id"])
 
         if not ids_publicar:
             raise HTTPException(
                 status_code=400,
-                detail="Não há escalas pendentes prontas para publicação com os filtros selecionados."
+                detail=(
+                    "Não há escalas encaminhadas para aprovação da DIVGP prontas para publicação nesta unidade."
+                    if somente_avaliacao_divgp
+                    else "Não há escalas pendentes prontas para publicação com os filtros selecionados."
+                )
             )
 
         pub_res = await GradeProvider.publish_all_in_unit(
@@ -2239,10 +2261,19 @@ class GradeController:
         existente = await GradeProvider.get_by_funcionario_unidade_mes_ano(
             session, funcionario_id, unidade_id, mes, ano, posto_id=posto_id
         )
-        if existente and existente.status == "Publicada" and not is_admin:
+        if existente:
+            GradeController._garantir_permissao_status_divgp(
+                existente, is_admin, "editar ou alterar o status desta escala"
+            )
+            if existente.status in GradeController.STATUS_DEVOLVIDA and not is_admin:
+                req_st = (data.get("status") or "").strip()
+                if not req_st or req_st in GradeController.STATUS_DEVOLVIDA:
+                    data["status"] = "Rascunho"
+
+        if not is_admin and data.get("status") in GradeController.STATUS_EXCLUSIVOS_DIVGP:
             raise HTTPException(
                 status_code=403,
-                detail="A grade deste colaborador já foi publicada para a DIVGP e está bloqueada para alterações pelo gerente. Contate a DIVGP ou o administrador."
+                detail="Somente a DIVGP pode definir o status da escala como Em análise DIVGP, Aprovada ou Publicada."
             )
 
         dias = data.pop("dias", [])
@@ -2311,11 +2342,21 @@ class GradeController:
                 acao="editar escalas"
             )
 
-        if grade.status == "Publicada" and not is_admin:
+        GradeController._garantir_permissao_status_divgp(
+            grade, is_admin, "editar ou alterar o status desta escala"
+        )
+
+        if not is_admin and data.get("status") in GradeController.STATUS_EXCLUSIVOS_DIVGP:
             raise HTTPException(
                 status_code=403,
-                detail="A grade já foi publicada para a DIVGP e está bloqueada para alterações pelo gerente da área. Contate a DIVGP para solicitar reabertura."
+                detail="Somente a DIVGP pode definir o status da escala como Em análise DIVGP, Aprovada ou Publicada."
             )
+
+        # Quando o órgão de origem ajusta uma escala devolvida, muda automaticamente o status para Em elaboração (Rascunho)
+        if grade.status in GradeController.STATUS_DEVOLVIDA and not is_admin:
+            req_st = (data.get("status") or "").strip() if "status" in data else ""
+            if not req_st or req_st in GradeController.STATUS_DEVOLVIDA:
+                data["status"] = "Rascunho"
 
         permitir_excedente = data.pop("permitir_excedente", False)
         dias = data.pop("dias", None)
@@ -2435,11 +2476,9 @@ class GradeController:
             acao="excluir escalas"
         )
 
-        if grade.status == "Publicada" and not is_admin:
-            raise HTTPException(
-                status_code=403,
-                detail="A grade já foi publicada para a DIVGP. e não pode ser excluída pelo gerente da área."
-            )
+        GradeController._garantir_permissao_status_divgp(
+            grade, is_admin, "excluir esta escala"
+        )
 
         sucesso = await GradeProvider.delete(session, id)
         if not sucesso:
@@ -2493,17 +2532,15 @@ class GradeController:
                 detail="Selecione ao menos um colaborador de destino para copiar a grade."
             )
 
-        # Se não for admin, verificar se algum colaborador de destino já possui grade publicada
-        if not is_admin:
-            for t_func_id in target_func_ids:
-                t_existente = await GradeProvider.get_by_funcionario_unidade_mes_ano(
-                    session, t_func_id, target_unidade_id, target_mes, target_ano, posto_id=target_posto_id
+        # Verificar se algum colaborador de destino já possui grade publicada (imutável) ou em avaliação pela DIVGP
+        for t_func_id in target_func_ids:
+            t_existente = await GradeProvider.get_by_funcionario_unidade_mes_ano(
+                session, t_func_id, target_unidade_id, target_mes, target_ano, posto_id=target_posto_id
+            )
+            if t_existente:
+                GradeController._garantir_permissao_status_divgp(
+                    t_existente, is_admin, "sobrescrever ou alterar esta escala"
                 )
-                if t_existente and t_existente.status == "Publicada":
-                    raise HTTPException(
-                        status_code=403,
-                        detail=f"O colaborador de destino (ID {t_func_id}) já possui grade 'Publicada' para a DIVGP. e está bloqueado para sobrescrita."
-                    )
 
         try:
             return await GradeProvider.copy_grade(
@@ -2525,23 +2562,92 @@ class GradeController:
 
     @staticmethod
     async def reabrir_grade(session: AsyncSession, id: int, username: str, is_admin: bool = False):
+        raise HTTPException(
+            status_code=400,
+            detail="Escala publicada é definitiva e não pode mais ter o status alterado ou ser reaberta."
+        )
+
+    @staticmethod
+    async def divgp_set_grade_status(
+        session: AsyncSession,
+        id: int,
+        novo_status: str,
+        username: str,
+        justificativa: Optional[str] = None,
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False
+    ):
+        """
+        Permite à DIVGP definir o status de uma escala que esteja na fila de aprovação da DIVGP
+        (Aguardando_DIVGP, Em_Analise_DIVGP ou Aprovada).
+        - Escalas já Publicadas são definitivas e nunca podem ter o status alterado.
+        - Se devolvida ('Devolvida'), retorna ao órgão de origem para ajustes com justificativa obrigatória.
+        """
         if not is_admin:
-            raise HTTPException(status_code=403, detail="Apenas a DIVGP. ou administradores podem reabrir uma grade já publicada.")
+            raise HTTPException(
+                status_code=403,
+                detail="Somente a DIVGP pode alterar o status das escalas no Portal DIVGP."
+            )
+
         grade = await GradeProvider.get_by_id(session, id)
         if not grade:
             raise HTTPException(status_code=404, detail="Grade não encontrada.")
+
+        GradeController._garantir_nao_publicada(grade)
+
+        if grade.status not in GradeController.STATUS_AVALIACAO_DIVGP:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Somente escalas encaminhadas para aprovação da DIVGP (Aguardando DIVGP, Em análise DIVGP ou Aprovada) "
+                    f"podem ter o status alterado no Portal DIVGP. Status atual: {grade.status}."
+                )
+            )
+
+        status_norm = (novo_status or "").strip()
+        if status_norm == "Devolvida_Correcao":
+            status_norm = "Devolvida"
+
+        permitidos = ("Aguardando_DIVGP", "Em_Analise_DIVGP", "Aprovada", "Publicada", "Devolvida")
+        if status_norm not in permitidos:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Status inválido para avaliação DIVGP: '{novo_status}'. Permitidos: {', '.join(permitidos)}."
+            )
+
+        if status_norm == grade.status:
+            return grade
+
+        if status_norm == "Em_Analise_DIVGP":
+            return await GradeController.iniciar_analise_divgp(
+                session=session, id=id, username=username, observacao=justificativa, is_admin=True
+            )
+        if status_norm == "Aprovada":
+            return await GradeController.aprovar_grade(
+                session=session, id=id, username=username, observacao=justificativa, is_admin=True
+            )
+        if status_norm == "Publicada":
+            return await GradeController.publish_grade(
+                session=session, id=id, username=username, user_groups=user_groups, is_admin=True
+            )
+        if status_norm == "Devolvida":
+            return await GradeController.devolver_grade(
+                session=session, id=id, username=username, motivo=justificativa, user_groups=user_groups, is_admin=True
+            )
+
+        # Transição para Aguardando_DIVGP (ex: Em_Analise_DIVGP ou Aprovada -> Aguardando_DIVGP)
         status_ant = grade.status
         agora = datetime.now()
-        grade.status = "Rascunho"
+        grade.status = "Aguardando_DIVGP"
         grade.login = username
         await GradeProvider.registrar_movimentacao(
             session=session,
             grade=grade,
             status_anterior=status_ant,
-            status_novo="Rascunho",
-            acao="REABERTURA",
+            status_novo="Aguardando_DIVGP",
+            acao="ALTERACAO_STATUS_DIVGP",
             usuario=username,
-            justificativa="Escala reaberta pela DIVGP para ajustes",
+            justificativa=justificativa or f"Status ajustado pela DIVGP de {status_ant} para Aguardando_DIVGP",
             data_hora=agora
         )
         await registrar_log(
@@ -2549,10 +2655,86 @@ class GradeController:
             usuario=username,
             tela="Painel DIVGP",
             tabela="grades",
-            operacao="REABERTURA",
+            operacao="ALTERACAO_STATUS_DIVGP",
             registro_id=id,
             dados_anteriores={"status": status_ant},
-            dados_posteriores={"status": "Rascunho", "reaberto_por": username}
+            dados_posteriores={"status": "Aguardando_DIVGP", "justificativa": justificativa}
         )
         await session.commit()
         return await GradeProvider.get_by_id(session, id)
+
+    @staticmethod
+    async def divgp_set_status_lote(
+        session: AsyncSession,
+        grade_ids: List[int],
+        novo_status: str,
+        username: str,
+        justificativa: Optional[str] = None,
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False
+    ) -> Dict[str, Any]:
+        """
+        Atualiza em lote no Portal DIVGP o status de múltiplas escalas que estão na fila de aprovação da DIVGP.
+        """
+        if not is_admin:
+            raise HTTPException(
+                status_code=403,
+                detail="Somente a DIVGP pode alterar o status em lote no Portal DIVGP."
+            )
+        if not grade_ids:
+            raise HTTPException(status_code=400, detail="Selecione ao menos uma escala para atualizar o status.")
+
+        status_norm = (novo_status or "").strip()
+        if status_norm == "Devolvida_Correcao":
+            status_norm = "Devolvida"
+        if status_norm == "Devolvida" and (not justificativa or len(justificativa.strip()) < 3):
+            raise HTTPException(
+                status_code=400,
+                detail="É obrigatório informar uma justificativa (mínimo de 3 caracteres) para devolver escalas para correção."
+            )
+
+        atualizadas = 0
+        ignoradas = 0
+        erros: List[str] = []
+
+        for gid in dict.fromkeys(int(x) for x in grade_ids):
+            try:
+                grade = await GradeProvider.get_by_id(session, gid)
+                if not grade:
+                    erros.append(f"Escala #{gid}: não encontrada.")
+                    continue
+                if grade.status == status_norm:
+                    ignoradas += 1
+                    continue
+                await GradeController.divgp_set_grade_status(
+                    session=session,
+                    id=gid,
+                    novo_status=status_norm,
+                    username=username,
+                    justificativa=justificativa,
+                    user_groups=user_groups,
+                    is_admin=True
+                )
+                atualizadas += 1
+            except HTTPException as exc:
+                nome = grade.funcionario.nome if (grade and getattr(grade, "funcionario", None)) else f"Escala #{gid}"
+                erros.append(f"{nome}: {exc.detail}")
+
+        if atualizadas == 0 and erros:
+            raise HTTPException(
+                status_code=400,
+                detail="Nenhuma escala pôde ser atualizada: " + " | ".join(erros[:5])
+            )
+
+        msg = f"{atualizadas} escala(s) atualizada(s) para '{status_norm}'."
+        if ignoradas > 0:
+            msg += f" {ignoradas} já estava(m) nesse status."
+        if erros:
+            msg += f" {len(erros)} não pôde(puderam) ser atualizada(s)."
+
+        return {
+            "message": msg,
+            "total_atualizadas": atualizadas,
+            "total_ignoradas": ignoradas,
+            "erros": erros
+        }

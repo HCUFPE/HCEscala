@@ -1,6 +1,6 @@
 # HC Escalas — Sistema de Gestão de Escalas de Serviço (HC-UFPE / EBSERH)
 
-> **Versão atual:** `v1.3.33` · **Padrão Arquitetural:** Framework SETISD (Python 3.12+ / FastAPI + Vue 3 / TypeScript)
+> **Versão atual:** `v1.3.34` · **Padrão Arquitetural:** Framework SETISD (Python 3.12+ / FastAPI + Vue 3 / TypeScript)
 
 Sistema corporativo Full-Stack para elaboração, homologação, publicação e auditoria das escalas de serviço dos colaboradores do **Hospital das Clínicas da UFPE / EBSERH**.
 
@@ -38,7 +38,7 @@ O sistema é construído sobre uma arquitetura monolítica moderna em **Python (
     5. `💠 Em análise DIVGP` — DIVGP está analisando
     6. `🟠 Devolvida para correção` — Necessita ajuste (com justificativa obrigatória)
     7. `🟡 Aprovada` — Aprovada para publicação
-    8. `🟢 Publicada` — Escala disponibilizada para consulta (bloqueada para alterações locais)
+    8. `🟢 Publicada` — Escala disponibilizada para consulta (**definitiva**: status imutável para todos os perfis)
   - **Controle de Envio e Publicação por Lote (Obedecendo aos Filtros Ativos):**
     - Resumo pré-envio (`GET /api/grades/resumo-lote`) exibido no modal de confirmação de **`Enviar Lote p/ Revisão`**, **`Encaminhar Lote à DIVGP`** e **`Publicar Lote (DIVGP)`** (com os filtros ativos exibidos no cabeçalho), trazendo os **7 indicadores consolidados**:
       1. **Total de colaboradores** no filtro (`total_colaboradores`)
@@ -50,8 +50,12 @@ O sistema é construído sobre uma arquitetura monolítica moderna em **Python (
       7. **Pendências impeditivas** (`total_pendencias_impeditivas`)
     - Impede o envio com pendências impeditivas (carga horária não informada, divergências de carga horária não justificadas, duplicidade no mesmo dia) e alerta sobre envio incompleto (colaboradores sem escala preenchida ou com dias em branco).
     - **Rastreabilidade sem Controle de Versão:** não gera versões numeradas (`v1`/`v2`/snapshots); registra exclusivamente nos **logs de auditoria (`audit_logs`)** e **movimentações (`grade_movimentacoes`)** quem enviou, revisou, aprovou, publicou ou devolveu e a respectiva data/hora.
-  - **Publicação Independente por Unidade ou Lote Filtrado:**
-    - A DIVGP pode publicar cada unidade individualmente (ou apenas o conjunto filtrado na tela de Gerenciamento de Escala), sem necessidade de aguardar que todas as unidades hospitalares estejam concluídas, com possibilidade de reabertura para correção mantendo a trilha completa em log.
+  - **Governança de Status na Avaliação da DIVGP, Devolução ao Órgão de Origem e Publicação Definitiva (`v1.3.34`):**
+    - Após o encaminhamento da escala para avaliação da DIVGP (`Aguardando_DIVGP`, `Em_Analise_DIVGP` ou `Aprovada`), **somente a DIVGP** pode alterar o status da escala ou devolvê-la; chefias e supervisores ficam em modo somente leitura até eventual devolução.
+    - Caso a DIVGP **devolva** a escala (`Devolvida`), ela retorna ao órgão de origem com justificativa obrigatória para ajustes; ao salvar as correções na unidade de origem, o status é atualizado automaticamente para `Em elaboração` (`Rascunho`) para novo envio.
+    - Após **publicada (`Publicada`)**, a escala torna-se **definitiva** — não é mais permitido alterar o status nem reabrir (bloqueado no backend e sem botões de reabertura em `/grade` e `/painel-divgp`).
+  - **Publicação Independente por Unidade ou Lote Filtrado e Alteração de Status no Portal DIVGP (`/painel-divgp`):**
+    - No **Portal DIVGP**, o filtro padrão **`Para Aprovação DIVGP`** (`Aguardando_DIVGP`, `Em_Analise_DIVGP`, `Aprovada`) permite setar o status diretamente na linha (`POST /api/divgp/grades/{id}/status`) ou em lote sobre as escalas selecionadas (`POST /api/divgp/grades/status-lote`), além da publicação independente por unidade (`POST /api/divgp/unidades/{unidade_id}/publicar`) restrita às escalas encaminhadas à DIVGP.
   - **Alertas e Inconsistências na Elaboração da Escala (5.2):**
     - **Colaborador de férias:** Impede lançamento de turnos em dias de férias vigentes (`FE`).
     - **Carga horária excedida / insuficiente e Divergência de carga horária:** Apresenta detalhamento completo (`detalhamento_carga_horaria`), alerta déficits e impede excedentes ou envios não justificados.
@@ -87,9 +91,15 @@ O sistema é construído sobre uma arquitetura monolítica moderna em **Python (
 
 ---
 
-## 📌 Últimos Ajustes e Melhorias Implementadas (`v1.3.0` – `v1.3.33`)
+## 📌 Últimos Ajustes e Melhorias Implementadas (`v1.3.0` – `v1.3.34`)
 
-1. **Consulta Pública, Remoção de Versionamento, Nomenclatura Colaboradores, Lotes Filtrados, Precedência RBAC, Compensação `CH*`, `FR = 0h` e Pontos Facultativos (`v1.3.24` – `v1.3.33`):**
+1. **Governança de Status na Avaliação DIVGP, Publicação Definitiva e Controle de Status no Portal DIVGP (`v1.3.34`):**
+   - **Exclusividade DIVGP após envio para avaliação:** escalas nos status `Aguardando_DIVGP`, `Em_Analise_DIVGP` ou `Aprovada` ficam bloqueadas para alteração de status, edição, exclusão ou devolução por perfis não-DIVGP (backend HTTP `403` e modo visualização em `Grade.vue`).
+   - **Devolução ao órgão de origem:** quando devolvida pela DIVGP (`Devolvida`), a escala retorna desbloqueada para ajustes na unidade de origem; ao salvar as correções, o status muda automaticamente para `Rascunho` (`Em elaboração`) com registro em `grade_movimentacoes`.
+   - **Escala Publicada definitiva (`Publicada`):** bloqueada permanentemente contra alteração de status, edição, exclusão ou reabertura para todos os perfis (HTTP `400` no backend e remoção dos botões de reabertura em `Grade.vue` e `PainelDivgp.vue`).
+   - **Setar Status no Portal DIVGP (`/painel-divgp`):** adicionados endpoints `POST /api/divgp/grades/{id}/status` e `POST /api/divgp/grades/status-lote`, filtro rápido `Para Aprovação DIVGP`, seletor inline de status por linha, barra de ação em lote com seleção múltipla e coluna `Para Aprovação DIVGP` no resumo por unidade.
+
+2. **Consulta Pública, Remoção de Versionamento, Nomenclatura Colaboradores, Lotes Filtrados, Precedência RBAC, Compensação `CH*`, `FR = 0h` e Pontos Facultativos (`v1.3.24` – `v1.3.33`):**
    - **Modal sem sugestão de CH (`v1.3.24`):** campo `Carga Horária (Mensal - h)` abre em branco em novas escalas, sem auto-preenchimento nem texto auxiliar abaixo do campo.
    - **Consulta Pública (`v1.3.25`):** corrigido `GET /api/consulta-publica/opcoes` para alimentar combos somente com unidades e postos publicados, removidos o selo de escalas oficiais e o botão/aba de histórico, e ajustada a coluna `CH Mensal` para exibir apenas a carga horária mensal.
    - **Sem Controle de Versão de Publicação (`v1.3.26`):** removidos snapshots e números de versão (`v1`/`v2`/`Republicada`/botões de Versões) no backend e nas telas (`ConsultaPublica.vue`, `Grade.vue`, `PainelDivgp.vue`), mantendo apenas o registro em logs (`audit_logs` e `grade_movimentacoes`) de quem publicou/enviou e quando.

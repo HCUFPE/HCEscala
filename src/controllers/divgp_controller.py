@@ -35,7 +35,52 @@ class DivgpController:
             user_groups=user_groups,
             is_admin=is_admin,
             forcar_envio_incompleto=forcar_envio_incompleto,
-            justificativa_lote=motivo_republicacao
+            justificativa_lote=motivo_republicacao,
+            somente_avaliacao_divgp=True
+        )
+
+    @staticmethod
+    async def set_grade_status(
+        session: AsyncSession,
+        grade_id: int,
+        novo_status: str,
+        username: str,
+        justificativa: Optional[str] = None,
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False
+    ):
+        if not is_admin:
+            raise HTTPException(status_code=403, detail="Acesso restrito à DIVGP e Administradores Gerais.")
+        return await GradeController.divgp_set_grade_status(
+            session=session,
+            id=grade_id,
+            novo_status=novo_status,
+            username=username,
+            justificativa=justificativa,
+            user_groups=user_groups,
+            is_admin=is_admin
+        )
+
+    @staticmethod
+    async def set_status_lote(
+        session: AsyncSession,
+        grade_ids: List[int],
+        novo_status: str,
+        username: str,
+        justificativa: Optional[str] = None,
+        user_groups: Optional[List[str]] = None,
+        is_admin: bool = False
+    ) -> Dict[str, Any]:
+        if not is_admin:
+            raise HTTPException(status_code=403, detail="Acesso restrito à DIVGP e Administradores Gerais.")
+        return await GradeController.divgp_set_status_lote(
+            session=session,
+            grade_ids=grade_ids,
+            novo_status=novo_status,
+            username=username,
+            justificativa=justificativa,
+            user_groups=user_groups,
+            is_admin=is_admin
         )
 
     @staticmethod

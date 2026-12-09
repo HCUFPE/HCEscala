@@ -7,6 +7,7 @@ export interface DivgpSumario {
   unidades_pendentes: number;
   total_colaboradores: number;
   total_publicadas: number;
+  total_para_aprovacao_divgp?: number;
   percentual_geral: number;
 }
 
@@ -21,6 +22,7 @@ export interface DivgpUnidadeStatusItem {
   setor_nome: string;
   total_colaboradores: number;
   total_publicadas: number;
+  total_para_aprovacao_divgp?: number;
   total_pendentes: number;
   total_sem_grade: number;
   percentual_conclusao: number;
@@ -139,6 +141,31 @@ export const divgpService = {
   ) {
     const res = await api.post(`/api/divgp/unidades/${unidade_id}/reabrir-correcao`, { motivo }, {
       params: { mes, ano }
+    });
+    return res.data;
+  },
+
+  async alterarStatusGrade(
+    gradeId: number,
+    status: string,
+    justificativa?: string
+  ) {
+    const res = await api.post(`/api/divgp/grades/${gradeId}/status`, {
+      status,
+      justificativa: justificativa || undefined
+    });
+    return res.data;
+  },
+
+  async alterarStatusLote(
+    gradeIds: number[],
+    status: string,
+    justificativa?: string
+  ) {
+    const res = await api.post('/api/divgp/grades/status-lote', {
+      grade_ids: gradeIds,
+      status,
+      justificativa: justificativa || undefined
     });
     return res.data;
   },
