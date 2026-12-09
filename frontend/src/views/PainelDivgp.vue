@@ -138,27 +138,81 @@
         </button>
       </div>
 
-      <!-- Filters Section -->
+      <!-- Filters Section (mesmos campos de pesquisa da tela de Escala) -->
       <Card>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-          <!-- Search -->
-          <div class="form-group mb-0">
-            <label class="form-label">Buscar Colaborador</label>
-            <div class="relative">
-              <input 
-                v-model="searchEscalaTerm" 
-                type="text" 
-                placeholder="Nome ou SIAPE..."
-                class="form-control pl-8 text-xs font-medium"
-              />
-              <MagnifyingGlassIcon class="h-4 w-4 text-gray-400 absolute left-2.5 top-2.5" />
+        <div class="flex flex-wrap gap-4 items-end">
+          <!-- Órgão / Unidade + Hierarquia (Subordinadas) -->
+          <div class="space-y-1 w-full sm:w-80">
+            <div class="flex items-center justify-between">
+              <label class="block text-xs font-semibold text-paper-text uppercase">
+                Órgão / Unidade
+              </label>
+              <label
+                v-if="filterEscalaUorg !== 'TODOS'"
+                class="inline-flex items-center gap-1 text-[11px] font-semibold text-paper-primary cursor-pointer hover:underline select-none"
+              >
+                <input
+                  type="checkbox"
+                  v-model="incluirSubordinadas"
+                  @change="onFilterUorgChange"
+                  class="rounded text-paper-primary focus:ring-paper-primary h-3.5 w-3.5 border-gray-300 cursor-pointer"
+                />
+                <span>Hierarquia (Subordinadas)</span>
+              </label>
             </div>
+            <select
+              v-model="filterEscalaUorg"
+              @change="onFilterUorgChange"
+              class="form-control text-sm w-full font-medium"
+            >
+              <option value="TODOS">Todas as Unidades Autorizadas</option>
+              <option v-for="u in unidadesFormatadasHierarquia" :key="u.id" :value="u.id">
+                {{ u.display_nome }}
+              </option>
+            </select>
           </div>
 
-          <!-- Filter Status -->
-          <div class="form-group mb-0">
-            <label class="form-label">Status da Escala</label>
-            <select v-model="filterEscalaStatus" class="form-control text-xs font-medium">
+          <!-- Categoria / Cargo -->
+          <div class="space-y-1 w-full sm:w-48">
+            <label class="block text-xs font-semibold text-paper-text uppercase">Categoria</label>
+            <select
+              v-model="filterEscalaCargo"
+              @change="selectedGradeIds = []"
+              class="form-control text-sm w-full font-medium"
+            >
+              <option value="TODOS">Todas as Categorias</option>
+              <option v-for="c in sortedCargosDisponiveis" :key="c.id" :value="c.id">
+                {{ c.nome }}
+              </option>
+            </select>
+          </div>
+
+          <!-- Posto de Serviço -->
+          <div class="space-y-1 w-full sm:w-48 notranslate" translate="no">
+            <label class="block text-xs font-semibold text-paper-text uppercase notranslate" translate="no">
+              Posto de Serviço
+            </label>
+            <select
+              v-model="filterEscalaPosto"
+              @change="selectedGradeIds = []"
+              class="form-control text-sm w-full font-medium notranslate"
+              translate="no"
+            >
+              <option value="TODOS">Todos os Postos</option>
+              <option v-for="p in postosFiltradosSelect" :key="p.id" :value="p.id">
+                {{ p.nome }}
+              </option>
+            </select>
+          </div>
+
+          <!-- Status da Escala -->
+          <div class="space-y-1 w-full sm:w-64">
+            <label class="block text-xs font-semibold text-paper-text uppercase">Status da Escala</label>
+            <select
+              v-model="filterEscalaStatus"
+              @change="selectedGradeIds = []"
+              class="form-control text-sm w-full font-medium"
+            >
               <option value="PARA_APROVACAO_DIVGP">📋 Para Aprovação DIVGP (Aguardando / Em análise / Aprovada)</option>
               <option value="TODOS">Todos os Status</option>
               <option value="Rascunho">⚪ Em elaboração — Escala sendo preenchida pelo supervisor</option>
@@ -173,38 +227,34 @@
             </select>
           </div>
 
-          <!-- Filter UORG Pai -->
-          <div class="form-group mb-0">
-            <label class="form-label">UORG Pai (Gerência / Divisão)</label>
-            <select v-model="filterEscalaUorgPai" class="form-control text-xs font-medium">
-              <option value="TODOS">Todas as UORGs Pai</option>
-              <option v-for="p in uorgsPaiDisponiveis" :key="p" :value="p">
-                {{ p }}
-              </option>
-            </select>
+          <!-- Buscar Colaborador -->
+          <div class="space-y-1 flex-1 min-w-[200px]">
+            <label class="block text-xs font-semibold text-paper-text uppercase">Buscar Colaborador</label>
+            <div class="relative">
+              <input
+                v-model="searchEscalaTerm"
+                type="text"
+                placeholder="Nome ou SIAPE/Matrícula..."
+                class="form-control text-sm w-full pr-8"
+              />
+              <span
+                v-if="searchEscalaTerm"
+                @click="searchEscalaTerm = ''"
+                class="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600 cursor-pointer text-xs"
+              >
+                ✕
+              </span>
+            </div>
           </div>
 
-          <!-- Filter UORG -->
-          <div class="form-group mb-0">
-            <label class="form-label">UORG / Unidade</label>
-            <select v-model="filterEscalaUorg" class="form-control text-xs font-medium">
-              <option value="TODOS">Todas as UORGs</option>
-              <option v-for="u in uorgsFiltradasSelect" :key="u.id" :value="u.id">
-                {{ u.nome }}
-              </option>
-            </select>
-          </div>
-
-          <!-- Filter Cargo -->
-          <div class="form-group mb-0">
-            <label class="form-label">Categoria / Cargo</label>
-            <select v-model="filterEscalaCargo" class="form-control text-xs font-medium">
-              <option value="TODOS">Todos os Cargos</option>
-              <option v-for="c in sortedCargosDisponiveis" :key="c.id" :value="c.id">
-                {{ c.nome }}
-              </option>
-            </select>
-          </div>
+          <!-- Limpar Filtros -->
+          <button
+            type="button"
+            @click="clearEscalaFilters"
+            class="bg-white border border-gray-300 text-paper-text px-4 py-2 rounded-lg text-sm hover:bg-gray-50 transition-colors shadow-xs cursor-pointer"
+          >
+            Limpar Filtros
+          </button>
         </div>
 
         <!-- Barra de Ação em Lote DIVGP (para escalas em avaliação da DIVGP) -->
@@ -1126,9 +1176,10 @@ const loadingEscalas = ref(false);
 const todasEscalasLista = ref<DivgpEscalaDetalheItem[]>([]);
 const searchEscalaTerm = ref('');
 const filterEscalaStatus = ref('PARA_APROVACAO_DIVGP');
-const filterEscalaUorgPai = ref('TODOS');
 const filterEscalaUorg = ref<number | 'TODOS'>('TODOS');
+const incluirSubordinadas = ref<boolean>(true);
 const filterEscalaCargo = ref<number | 'TODOS'>('TODOS');
+const filterEscalaPosto = ref<number | 'TODOS'>('TODOS');
 
 // Seleção e alteração de status em lote/linha no Portal DIVGP
 const STATUS_PARA_APROVACAO_DIVGP = ['Aguardando_DIVGP', 'Em_Analise_DIVGP', 'Aprovada'];
@@ -1148,13 +1199,15 @@ useSearchFilterState('painel_divgp', {
   activeTab,
   searchEscalaTerm,
   filterEscalaStatus,
-  filterEscalaUorgPai,
   filterEscalaUorg,
-  filterEscalaCargo
+  incluirSubordinadas,
+  filterEscalaCargo,
+  filterEscalaPosto
 });
 
 const cargosDisponiveis = ref<any[]>([]);
 const uorgsDisponiveis = ref<any[]>([]);
+const postosDisponiveis = ref<any[]>([]);
 
 // Contagens de Status (8 Etapas do Fluxo)
 const countStatusTotal = computed(() => todasEscalasLista.value.length);
@@ -1220,50 +1273,169 @@ const statusMatchesFilter = (itemStatus: string, filterVal: string): boolean => 
   return itemStatus === filterVal;
 };
 
-const uorgsPaiDisponiveis = computed(() => {
-  const set = new Set<string>();
-  todasEscalasLista.value.forEach(e => {
-    if (e.uorg_pai_nome) set.add(e.uorg_pai_nome);
-  });
-  return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
-});
-
 const sortedCargosDisponiveis = computed(() => {
   return [...cargosDisponiveis.value].sort((a, b) => 
     (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' })
   );
 });
 
-const uorgsFiltradasSelect = computed(() => {
-  let list = uorgsDisponiveis.value;
-  if (filterEscalaUorgPai.value !== 'TODOS') {
-    list = uorgsDisponiveis.value.filter(u => u.uorg_pai?.nome === filterEscalaUorgPai.value);
+// Retorna o conjunto de IDs de uma UORG e todas as suas subordinadas na árvore hierárquica
+const getDescendantUorgIds = (rootId: number): Set<number> => {
+  const result = new Set<number>([Number(rootId)]);
+  const queue = [Number(rootId)];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    for (const u of uorgsDisponiveis.value) {
+      const pId = u.uorg_pai_id ?? u.uorg_pai?.id ?? null;
+      if (pId !== null && Number(pId) === curr && !result.has(Number(u.id))) {
+        result.add(Number(u.id));
+        queue.push(Number(u.id));
+      }
+    }
   }
-  return [...list].sort((a, b) => 
+  return result;
+};
+
+// Formatação hierárquica em árvore das UORGs (mesmo padrão da tela de Escala)
+const unidadesFormatadasHierarquia = computed(() => {
+  const list = uorgsDisponiveis.value;
+  if (!list || list.length === 0) return [];
+
+  const map = new Map<number, any>();
+  const childrenMap = new Map<number | null, any[]>();
+  list.forEach(u => map.set(Number(u.id), u));
+  list.forEach(u => {
+    const rawPai = u.uorg_pai_id ?? u.uorg_pai?.id ?? null;
+    const pId = rawPai !== null && map.has(Number(rawPai)) ? Number(rawPai) : null;
+    if (!childrenMap.has(pId)) childrenMap.set(pId, []);
+    childrenMap.get(pId)!.push(u);
+  });
+
+  childrenMap.forEach(arr => {
+    arr.sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' }));
+  });
+
+  const result: any[] = [];
+  const visited = new Set<number>();
+  const traverse = (parentId: number | null, depth: number) => {
+    if (depth > 20) return;
+    const children = childrenMap.get(parentId) || [];
+    for (const item of children) {
+      const idNum = Number(item.id);
+      if (visited.has(idNum)) continue;
+      visited.add(idNum);
+
+      let prefix = '';
+      if (depth === 1) prefix = '  ↳ ';
+      else if (depth === 2) prefix = '    ↳ ';
+      else if (depth >= 3) prefix = '      ↳ '.repeat(depth - 2);
+
+      const siglaDisplay = item.sigla ? ` (${item.sigla})` : '';
+      const hasSubs = (childrenMap.get(idNum) || []).length > 0;
+      const hierBadge = hasSubs ? ' 🏛️' : '';
+
+      result.push({
+        ...item,
+        display_nome: `${prefix}${item.nome}${siglaDisplay}${hierBadge}`,
+        depth
+      });
+      traverse(idNum, depth + 1);
+    }
+  };
+  traverse(null, 0);
+  return result;
+});
+
+// Postos de Serviço filtrados pela UORG (+ subordinadas), ordenados e sem duplicação por nome
+const postosFiltradosSelect = computed(() => {
+  let list = [...postosDisponiveis.value];
+  if (filterEscalaUorg.value !== 'TODOS') {
+    const targetUorgIds = incluirSubordinadas.value
+      ? getDescendantUorgIds(Number(filterEscalaUorg.value))
+      : new Set<number>([Number(filterEscalaUorg.value)]);
+    list = list.filter(p => {
+      const uId = p.uorg_id || p.unidade_id;
+      return Boolean(uId && targetUorgIds.has(Number(uId)));
+    });
+  } else if (todasEscalasLista.value.length > 0) {
+    const postosComColab = new Set<number>();
+    todasEscalasLista.value.forEach(e => {
+      if (e.posto_id) postosComColab.add(Number(e.posto_id));
+    });
+    if (postosComColab.size > 0) {
+      list = list.filter(p => postosComColab.has(Number(p.id)));
+    }
+  }
+
+  const uniqueMap = new Map<string, any>();
+  for (const p of list) {
+    const nomeNorm = (p.nome || '').trim().toUpperCase();
+    if (nomeNorm && !uniqueMap.has(nomeNorm)) {
+      uniqueMap.set(nomeNorm, p);
+    }
+  }
+  return Array.from(uniqueMap.values()).sort((a, b) =>
     (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' })
   );
 });
 
+const onFilterUorgChange = () => {
+  selectedGradeIds.value = [];
+  if (filterEscalaPosto.value !== 'TODOS') {
+    const stillValid = postosFiltradosSelect.value.some(p => Number(p.id) === Number(filterEscalaPosto.value));
+    if (!stillValid) {
+      filterEscalaPosto.value = 'TODOS';
+    }
+  }
+};
+
+const clearEscalaFilters = () => {
+  filterEscalaUorg.value = 'TODOS';
+  incluirSubordinadas.value = true;
+  filterEscalaCargo.value = 'TODOS';
+  filterEscalaPosto.value = 'TODOS';
+  filterEscalaStatus.value = 'TODOS';
+  searchEscalaTerm.value = '';
+  selectedGradeIds.value = [];
+};
+
 const filteredTodasEscalas = computed(() => {
+  const targetUorgIds =
+    filterEscalaUorg.value !== 'TODOS'
+      ? (incluirSubordinadas.value
+          ? getDescendantUorgIds(Number(filterEscalaUorg.value))
+          : new Set<number>([Number(filterEscalaUorg.value)]))
+      : null;
+
+  const selectedPostoObj =
+    filterEscalaPosto.value !== 'TODOS'
+      ? postosDisponiveis.value.find(p => Number(p.id) === Number(filterEscalaPosto.value))
+      : null;
+  const selectedPostoNomeNorm = selectedPostoObj ? (selectedPostoObj.nome || '').trim().toUpperCase() : '';
+
   return todasEscalasLista.value.filter(item => {
     // Filtro por Status
     if (!statusMatchesFilter(item.grade_status, filterEscalaStatus.value)) {
       return false;
     }
 
-    // Filtro por UORG Pai
-    if (filterEscalaUorgPai.value !== 'TODOS' && item.uorg_pai_nome !== filterEscalaUorgPai.value) {
+    // Filtro por Órgão / Unidade (com suporte à Hierarquia / Subordinadas)
+    if (targetUorgIds && !targetUorgIds.has(Number(item.uorg_id))) {
       return false;
     }
 
-    // Filtro por UORG
-    if (filterEscalaUorg.value !== 'TODOS' && item.uorg_id !== filterEscalaUorg.value) {
+    // Filtro por Categoria / Cargo
+    if (filterEscalaCargo.value !== 'TODOS' && Number(item.cargo_id) !== Number(filterEscalaCargo.value)) {
       return false;
     }
 
-    // Filtro por Cargo
-    if (filterEscalaCargo.value !== 'TODOS' && item.cargo_id !== filterEscalaCargo.value) {
-      return false;
+    // Filtro por Posto de Serviço
+    if (filterEscalaPosto.value !== 'TODOS') {
+      const matchId = item.posto_id !== null && item.posto_id !== undefined && Number(item.posto_id) === Number(filterEscalaPosto.value);
+      const matchNome = selectedPostoNomeNorm && (item.posto_nome || '').trim().toUpperCase() === selectedPostoNomeNorm;
+      if (!matchId && !matchNome) {
+        return false;
+      }
     }
 
     // Busca textual
@@ -1406,12 +1578,14 @@ const fetchTodasEscalas = async () => {
 
 const fetchAuxiliary = async () => {
   try {
-    const [cargosRes, uorgsRes] = await Promise.all([
+    const [cargosRes, uorgsRes, postosRes] = await Promise.all([
       api.get('/api/cargos'),
-      api.get('/api/uorgs')
+      api.get('/api/uorgs'),
+      api.get('/api/postos')
     ]);
     cargosDisponiveis.value = cargosRes.data;
     uorgsDisponiveis.value = uorgsRes.data;
+    postosDisponiveis.value = postosRes.data;
   } catch (e) {
     console.error('Erro ao carregar dados auxiliares:', e);
   }
@@ -1421,6 +1595,8 @@ const fetchAuxiliary = async () => {
 const filtrarEscalasPorUnidade = (u: DivgpUnidadeStatusItem, statusPadrao: string = 'TODOS') => {
   const targetId = u.uorg_id || u.unidade_id;
   filterEscalaUorg.value = targetId;
+  incluirSubordinadas.value = false;
+  filterEscalaPosto.value = 'TODOS';
   filterEscalaStatus.value = statusPadrao;
   selectedGradeIds.value = [];
   activeTab.value = 'todas_escalas';

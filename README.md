@@ -1,6 +1,6 @@
 # HC Escalas — Sistema de Gestão de Escalas de Serviço (HC-UFPE / EBSERH)
 
-> **Versão atual:** `v1.3.34` · **Padrão Arquitetural:** Framework SETISD (Python 3.12+ / FastAPI + Vue 3 / TypeScript)
+> **Versão atual:** `v1.3.35` · **Padrão Arquitetural:** Framework SETISD (Python 3.12+ / FastAPI + Vue 3 / TypeScript)
 
 Sistema corporativo Full-Stack para elaboração, homologação, publicação e auditoria das escalas de serviço dos colaboradores do **Hospital das Clínicas da UFPE / EBSERH**.
 
@@ -91,9 +91,10 @@ O sistema é construído sobre uma arquitetura monolítica moderna em **Python (
 
 ---
 
-## 📌 Últimos Ajustes e Melhorias Implementadas (`v1.3.0` – `v1.3.34`)
+## 📌 Últimos Ajustes e Melhorias Implementadas (`v1.3.0` – `v1.3.35`)
 
-1. **Governança de Status na Avaliação DIVGP, Publicação Definitiva e Controle de Status no Portal DIVGP (`v1.3.34`):**
+1. **Governança de Status na Avaliação DIVGP, Publicação Definitiva, Controle de Status e Filtros Unificados no Portal DIVGP (`v1.3.34` – `v1.3.35`):**
+   - **Filtros do Portal DIVGP idênticos à tela de Escala (`v1.3.35`):** adicionados no Painel DIVGP os mesmos campos de pesquisa da tela `/grade` — **Órgão / Unidade** (árvore hierárquica) + checkbox **Hierarquia (Subordinadas)**, **Categoria**, **Posto de Serviço** (filtrado dinamicamente pela unidade/subordinadas), **Status da Escala** (incluindo `Para Aprovação DIVGP`), **Buscar Colaborador** (com botão limpar `✕`) e **Limpar Filtros**.
    - **Exclusividade DIVGP após envio para avaliação:** escalas nos status `Aguardando_DIVGP`, `Em_Analise_DIVGP` ou `Aprovada` ficam bloqueadas para alteração de status, edição, exclusão ou devolução por perfis não-DIVGP (backend HTTP `403` e modo visualização em `Grade.vue`).
    - **Devolução ao órgão de origem:** quando devolvida pela DIVGP (`Devolvida`), a escala retorna desbloqueada para ajustes na unidade de origem; ao salvar as correções, o status muda automaticamente para `Rascunho` (`Em elaboração`) com registro em `grade_movimentacoes`.
    - **Escala Publicada definitiva (`Publicada`):** bloqueada permanentemente contra alteração de status, edição, exclusão ou reabertura para todos os perfis (HTTP `400` no backend e remoção dos botões de reabertura em `Grade.vue` e `PainelDivgp.vue`).
